@@ -1,6 +1,6 @@
 import {defineAgentTool,type PluginServerContext} from '@getpaseo/plugin/server';
 import {defineSettings} from '@getpaseo/plugin';
-import {mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {z} from 'zod';
 import {HANDOFF_CONVENTION,WRAPUP_PROMPT,canArchiveAfter,handoffSchema,parseHandoff,type Handoff} from '../shared/handoff';
@@ -89,9 +89,11 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
   // closed = the provider process has stopped; sending reopens it. Only a live turn or a pending permission blocks wrap-up.
   if(a.status==='running'||a.status==='initializing')throw Error('会话正在运行，等它停下再收尾归档');
   if(a.pendingPermissions?.length)throw Error('会话在等权限审批，请先到原会话处理');
+  // The working directory (often a removed worktree) is gone: the session cannot reopen, and a stopped session has nothing left running. Archive directly.
+  if(a.status!=='idle'&&a.cwd&&!existsSync(a.cwd)){await ref.archive();onChange();return {ok:true as const,archived:true};}
   wrapping.add(agentId);
   try{await ref.send(WRAPUP_PROMPT);}catch(e){wrapping.delete(agentId);throw e;}
-  return {ok:true as const};
+  return {ok:true as const,archived:false};
  }
 
  return {store,wrapup,close:()=>{offOpen();offBefore();offAfter();stopSettings();}};

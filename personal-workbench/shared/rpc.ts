@@ -24,4 +24,4 @@ export const replyReceiptSentRpc=defineRpc({name:'workbench.reply.sent',input:re
 import {handoffEntrySchema as handoffEntry} from './handoff';
 export const handoffReadRpc=defineRpc({name:'workbench.handoff.read',input:z.object({agentIds:z.array(z.string().min(1).max(256)).max(500)}),output:z.record(z.string(),z.array(handoffEntry))});
 export const handoffCoverageRpc=defineRpc({name:'workbench.handoff.coverage',input:z.object({}),output:z.record(z.string(),z.object({tool:z.number(),fork:z.number(),none:z.number()}))});
-export const wrapupRpc=defineRpc({name:'workbench.wrapup',input:z.object({agentId:z.string().min(1).max(256)}),output:z.object({ok:z.literal(true)})});
+export const wrapupRpc=defineRpc({name:'workbench.wrapup',input:z.object({agentId:z.string().min(1).max(256)}),output:z.object({ok:z.literal(true),archived:z.boolean().describe('true = 工作目录已不存在，没有发消息，直接归档')})});
