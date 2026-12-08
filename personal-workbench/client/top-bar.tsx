@@ -89,7 +89,7 @@ export function SearchFilter({query,onQuery,filtersOpen,onToggleFilters,active,o
       {query?<Pressable accessibilityRole="button" accessibilityLabel="清空搜索" onPress={()=>onQuery('')} style={{paddingHorizontal:7,paddingVertical:4}}><Text style={{color:p.muted,fontSize:14}}>×</Text></Pressable>
         :web&&!focused&&<View style={{borderWidth:1,borderColor:p.line,borderRadius:5,paddingHorizontal:6,paddingVertical:1}}><Text style={{color:p.muted,fontSize:11}}>/</Text></View>}
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={filtersOpen?'收起组合筛选':'组合筛选与保存视图'} accessibilityState={{expanded:filtersOpen}} onPress={onToggleFilters}
+    <Pressable accessibilityRole="button" accessibilityLabel={filtersOpen?'收起组合筛选':'组合筛选'} accessibilityState={{expanded:filtersOpen}} onPress={onToggleFilters}
       style={({pressed}:{pressed:boolean})=>({flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:12,paddingVertical:9,borderRadius:10,borderWidth:1,borderColor:filtersOpen||active?p.accent:p.line,backgroundColor:filtersOpen||active?p.tint:p.panel,opacity:pressed?.7:1})}>
       <Text style={{color:filtersOpen||active?p.accent:p.ink,fontSize:12,fontWeight:'600'}}>☰ 筛选</Text>
       {!!active&&<View style={{minWidth:17,height:17,borderRadius:9,paddingHorizontal:4,alignItems:'center',justifyContent:'center',backgroundColor:p.accent}}><Text style={{color:p.onAccent,fontSize:10,fontWeight:'800'}}>{active}</Text></View>}

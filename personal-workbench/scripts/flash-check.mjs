@@ -8,7 +8,7 @@ const page=await browser.contexts()[0].newPage();
 try{
  await page.setViewportSize({width:2140,height:1400});
  await page.goto('http://127.0.0.1:5196/?busy&dark');
- await page.getByRole('tab',{name:'首页视图',exact:true}).click();
+ await page.getByRole('tab',{name:'指挥舱视图',exact:true}).click();
  await page.waitForTimeout(2000);
  const result=await page.evaluate(async()=>{
   const root=document.getElementById('gallery-fusion');let starts=[],min=1;

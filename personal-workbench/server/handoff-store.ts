@@ -2,10 +2,9 @@ import {mkdir,readFile,writeFile,rename,unlink} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {handoffSchema} from '../shared/handoff';
+import {handoffEntrySchema,type HandoffEntry} from '../shared/handoff';
+export {handoffEntrySchema,type HandoffEntry};
 
-export const handoffEntrySchema=z.object({agentId:z.string(),turnId:z.string().nullable(),at:z.string(),source:z.enum(['tool','fork']),provider:z.string(),card:handoffSchema});
-export type HandoffEntry=z.infer<typeof handoffEntrySchema>;
 const counts=z.object({tool:z.number(),fork:z.number(),none:z.number()});
 const fileSchema=z.object({version:z.literal(1),agents:z.record(z.string(),z.array(handoffEntrySchema)),days:z.record(z.string(),counts)});
 type HandoffFile=z.infer<typeof fileSchema>;

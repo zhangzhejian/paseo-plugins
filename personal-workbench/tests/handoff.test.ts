@@ -50,3 +50,36 @@ test('stop hook blocks once, passes with a card, ignores other sessions',async()
  assert.equal(run(env,{stop_hook_active:true}),'');
  writeFileSync(join(dir,'agent-1.ok'),'x');assert.equal(run(env,{stop_hook_active:false}),'');
 });
+
+import {applyHandoffs,buildQueue,isFresh,queueGroup} from '../shared/handoff-view';
+import type {Task} from '../shared/model';
+import type {HandoffEntry} from '../shared/handoff';
+const baseTask=(over:Partial<Task>={}):Task=>({id:'a1',title:'任务',workspace:'/w',provider:'claude',status:'idle',updatedAt:'2026-12-08T10:00:00.000Z',revision:'r',version:0,bucket:'unknown',reason:'未识别明确收尾状态',summary:'旧摘要',reply:'',source:'',warning:'',annotation:{} as Task['annotation'],...over});
+const entry=(status:HandoffEntry['card']['status'],at='2026-12-08T10:00:05.000Z',extra:Partial<HandoffEntry['card']>={}):HandoffEntry=>({agentId:'a1',turnId:null,at,source:'tool',provider:'claude',card:{status,headline:'一句话结果',request:'要做的事',done:[],notDone:[],decisions:[],actions:[],parked:[],terms:[],carryOver:[],...extra}});
+const key=JSON.stringify(['','a1']);
+test('fresh cards decide the bucket; stale or running ones do not',()=>{
+ assert.equal(isFresh(entry('decide'),baseTask()),true);
+ assert.equal(isFresh(entry('decide'),baseTask({status:'running'})),false);
+ assert.equal(isFresh(entry('decide','2026-12-08T09:00:00.000Z'),baseTask()),false);
+ const [fresh]=applyHandoffs([baseTask()],{[key]:entry('decide')});
+ assert.equal(fresh.bucket,'decision');assert.equal(fresh.summary,'一句话结果');assert.equal(fresh.handoffFresh,true);
+ const [old]=applyHandoffs([baseTask()],{[key]:entry('decide','2026-12-08T09:00:00.000Z')});
+ assert.equal(old.bucket,'unknown');assert.equal(old.handoffFresh,false);assert.ok(old.handoff);
+ const [host]=applyHandoffs([baseTask({bucket:'decision',reason:'Paseo 正在等待权限处理，请在原会话决定'})],{[key]:entry('delivered')});
+ assert.equal(host.bucket,'decision');
+});
+test('queue groups by what the user must do, longest wait first',()=>{
+ const now=Date.parse('2026-12-10T00:00:00.000Z');
+ const overdue=applyHandoffs([baseTask({id:'a1'})],{[key]:entry('progress',undefined,{nextUpdateBy:'2026-12-08T12:00:00.000Z'})})[0];
+ assert.equal(queueGroup(overdue,now),'overdue');
+ const notDue=applyHandoffs([baseTask()],{[key]:entry('progress',undefined,{nextUpdateBy:'2026-12-11T12:00:00.000Z'})})[0];
+ assert.equal(queueGroup(notDue,now),null);
+ const discussion=applyHandoffs([baseTask()],{[key]:entry('discussion')})[0];
+ assert.equal(queueGroup(discussion,now),'release');
+ assert.equal(queueGroup(discussion,Date.parse('2026-12-08T11:00:00.000Z')),null);
+ assert.equal(queueGroup(baseTask({bucket:'review'}),now),'release');
+ assert.equal(queueGroup(baseTask({bucket:'decision',stale:true}),now),null);
+ const groups=buildQueue([baseTask({id:'new',bucket:'decision',updatedAt:'2026-12-09T00:00:00.000Z'}),baseTask({id:'old',bucket:'decision',updatedAt:'2026-12-01T00:00:00.000Z'}),baseTask({id:'run',bucket:'running'})],now);
+ assert.deepEqual(groups.find(g=>g.group==='decide')!.tasks.map(t=>t.id),['old','new']);
+ assert.equal(groups.reduce((n,g)=>n+g.tasks.length,0),2);
+});

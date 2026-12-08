@@ -3,19 +3,20 @@ import {createReplyApi} from './reply-api';
 import {preferencesReadRpc,preferencesWriteRpc} from '../shared/rpc';
 import {sessionCache} from './session-cache';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {AppState,View,Text,Pressable} from 'react-native';
-import {TokenScreen} from './token-board';
+import {AppState,View} from 'react-native';
+import {useHandoffs} from './handoff-bridge';
+import {applyHandoffs} from '../shared/handoff-view';
 import {useTokens} from './use-tokens';
 import {getPaseoClient,useHosts,openExternalUrl,useRpc,useSubscription,type PluginScreenProps} from '@getpaseo/plugin/client';
-import {boardRpc,saveRpc,detailRpc,changesRpc,remoteReadRpc,remoteSaveRpc} from '../shared/rpc';
-import type {Board} from '../shared/model';
-import {mergeBoards,taskKey,type HostView} from '../shared/fleet';
+import {boardRpc,detailRpc,changesRpc,remoteReadRpc,handoffReadRpc} from '../shared/rpc';
+import type {Board,Task} from '../shared/model';
+import {mergeBoards,type HostView} from '../shared/fleet';
 import {BoardView,dark,light} from './board';
 import {refreshQueue} from './refresh-queue';
 import {RemoteReader,bounded} from './remote-reader';
 import type {Dispatch,SetStateAction,MutableRefObject} from 'react';
 function TaskScreen(props:PluginScreenProps){
- const get=useRpc(boardRpc),write=useRpc(saveRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),writeRemote=useRpc(remoteSaveRpc);
+ const get=useRpc(boardRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),readHandoffs=useRpc(handoffReadRpc);
  const readPreferences=useRpc(preferencesReadRpc),writePreferences=useRpc(preferencesWriteRpc);
  const preferences=useMemo(()=>({read:()=>readPreferences({}),write:writePreferences}),[readPreferences,writePreferences]);
  const receiptRead=useRpc(replyReceiptReadRpc),receiptClaim=useRpc(replyReceiptClaimRpc),receiptSent=useRpc(replyReceiptSentRpc);
@@ -35,37 +36,33 @@ function TaskScreen(props:PluginScreenProps){
 
  useEffect(()=>{if(!foreground||!['closed','error'].includes(subscription.status))return;const timer=setTimeout(()=>setRetry(n=>n+1),3000);return()=>clearTimeout(timer);},[foreground,subscription.status,retry]);
  const activeViews=hosts.map(host=>views[host.serverId]??{id:host.serverId,label:host.label,status:'loading' as const,sync:'polling' as const,error:'',updatedAt:''});
- const board=mergeBoards(activeViews,boards);
+ const merged=mergeBoards(activeViews,boards);
+ const handoffs=useHandoffs(merged,{id:props.host.id,read:agentIds=>readHandoffs({agentIds})});
+ const cardsRef=useRef(handoffs.cards);cardsRef.current=handoffs.cards;
+ const withCard=(task:Task)=>applyHandoffs([task],cardsRef.current)[0];
+ const board={...merged,tasks:applyHandoffs(merged.tasks,handoffs.cards)};
  function requireHost(id:string){const host=hostsRef.current.find(h=>h.serverId===id);if(!host||host.status!=='online')throw new Error('来源主机已离线，恢复连接后再操作');return host;}
- const replyApi=createReplyApi(id=>{requireHost(id);return getPaseoClient(id);},async task=>{const hostId=task.hostId??props.host.id,host=requireHost(hostId);const next=hostId===props.host.id?await detail({id:task.id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);return {...next,hostId,hostLabel:host.label,stale:false};},()=>requests.current.forEach(request=>request()),{read:receiptRead,claim:(identity,text)=>receiptClaim({...identity,text}),sent:async(identity,messageId)=>{await receiptSent({...identity,messageId});}});
+ const replyApi=createReplyApi(id=>{requireHost(id);return getPaseoClient(id);},async task=>{const hostId=task.hostId??props.host.id,host=requireHost(hostId);const next=hostId===props.host.id?await detail({id:task.id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);return withCard({...next,hostId,hostLabel:host.label,stale:false});},()=>requests.current.forEach(request=>request()),{read:receiptRead,claim:(identity,text)=>receiptClaim({...identity,text}),sent:async(identity,messageId)=>{await receiptSent({...identity,messageId});}});
  // Live token flow for the command center; polling starts when it mounts and stops when it unmounts.
  const liveTokens=useMemo(()=>{const local={id:props.host.id,label:props.host.label};return function useLiveTokens(){return useTokens(local,'7d',30,true).devices;};},[props.host.id,props.host.label]);
  const palette=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
  const syncState=!foreground?'paused':activeViews.some(h=>h.status==='error'||h.status==='offline')?'fallback':activeViews.some(h=>h.status==='loading'||h.status==='connecting')?'connecting':activeViews.every(h=>h.sync==='live')?'live':'fallback';
  return <>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<BoardView liveTokens={liveTokens} replyApi={replyApi} preferences={preferences} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
   refresh={()=>requests.current.forEach(request=>request())}
-  detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return {...task,hostId,hostLabel:host.label,stale:false};}}
-  save={async(task,annotation)=>{
-   const hostId=task.hostId??props.host.id,host=requireHost(hostId);generations.current.set(hostId,(generations.current.get(hostId)??0)+1);
-   let next;
-   if(hostId===props.host.id)next=await write({id:task.id,revision:task.revision,version:task.version,annotation});
-   else{
-    const observation=await reader.observation(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);requireHost(hostId);
-    const input={observation:{...observation,decisionContext:undefined},revision:task.revision,version:task.version,annotation};
-    if(JSON.stringify(input).length>32000)throw new Error('记录超过单次传输大小，请缩短证据或结果文本后保存');
-    next={...await writeRemote(input),decisionContext:observation.decisionContext};
-   }
-   const scoped={...next,hostId,hostLabel:host.label,stale:false};
-   setBoards(prev=>prev[hostId]?{...prev,[hostId]:{...prev[hostId],tasks:prev[hostId].tasks.map(t=>taskKey(t)===taskKey(scoped)?scoped:t)}}:prev);
-   requests.current.get(hostId)?.();return scoped;
+  detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return withCard({...task,hostId,hostLabel:host.label,stale:false});}}
+  missingCards={handoffs.missing}
+  release={async(list:Task[])=>{
+   // Archive one by one; a failure stops the batch and is reported, earlier ones stay archived.
+   for(const task of list){const hostId=task.hostId??props.host.id;requireHost(hostId);await getPaseoClient(hostId).agents.ref(task.id).archive();}
+   requests.current.forEach(request=>request());
   }}
   openAgent={(id,hostId=props.host.id)=>{try{requireHost(hostId);props.navigation?.openAgent({agentId:id,serverId:hostId});}catch(e){setError(e instanceof Error?e.message:String(e));}}}
   openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></>;
 }
 
 export function Screen(props:PluginScreenProps){
- const [page,setPage]=useState<'tasks'|'tokens'>('tasks');const p=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
- return <View style={{flex:1,backgroundColor:p.bg}}><View style={{flexDirection:'row',gap:4,paddingHorizontal:12,paddingVertical:6,borderBottomWidth:1,borderColor:p.line,backgroundColor:p.panel}}>{(['tasks','tokens'] as const).map((key,i)=><Pressable key={key} accessibilityRole="button" accessibilityLabel={['工作收件箱页面','Token 用量页面'][i]} accessibilityState={{selected:page===key}} onPress={()=>setPage(key)} style={{paddingVertical:6,paddingHorizontal:14,borderRadius:7,backgroundColor:page===key?p.tint:'transparent'}}><Text style={{color:page===key?p.accent:p.muted,fontSize:13,fontWeight:page===key?'700':'500'}}>{['工作收件箱','Token 用量'][i]}</Text></Pressable>)}</View><View style={{flex:1,display:page==='tasks'?'flex':'none'}}><TaskScreen key={props.host.id} {...props}/></View><View style={{flex:1,display:page==='tokens'?'flex':'none'}}><TokenScreen local={props.host} p={p} visible={page==='tokens'} openAgent={(id,hostId)=>props.navigation?.openAgent({agentId:id,serverId:hostId})}/></View></View>;
+ const p=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
+ return <View style={{flex:1,backgroundColor:p.bg}}><TaskScreen key={props.host.id} {...props}/></View>;
 }
 
 type Host={serverId:string;label:string;status:string};

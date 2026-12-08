@@ -29,3 +29,16 @@ export function busyFixture():Board{
   return {...t,id:`busy-${i}`,bucket,status:bucket==='running'?'running':'idle',hostId,hostLabel,project:`/Projects/${projects[(i*5)%projects.length]}`,workspace:`/Projects/${projects[(i*5)%projects.length]}`,updatedAt:new Date(Date.now()-ages[(i*7)%ages.length]*60e3).toISOString(),revision:`busy-round-${i}`};});
  return {...base,tasks,hosts:[{id:'host-a',label:'MacBook-Pro-24.local',status:'online',sync:'live',error:'',updatedAt:new Date().toISOString()},{id:'host-b',label:'Ouraca的Mac Mini',status:'online',sync:'polling',error:'',updatedAt:new Date().toISOString()},{id:'host-c',label:'Danny',status:'offline',sync:'polling',error:'Paseo 尚未连接此主机',updatedAt:''}]};
 }
+
+import type {HandoffEntry} from '../shared/handoff';
+/** Demo cards for the preview: a decision card for demo-2 and a delivered card for demo-5 (keyed by task id). */
+export function demoCards(updatedAt:(id:string)=>string):Record<string,HandoffEntry>{
+ const at=(id:string)=>updatedAt(id);
+ return {
+  'demo-2':{agentId:'demo-2',turnId:null,at:at('demo-2'),source:'tool',provider:'claude',card:{status:'decide',headline:'验证码倒计时修好了，本地 8 项测试通过；上线前要你定一件事',request:'修复登录页验证码倒计时不走的问题',
+   done:[{text:'倒计时改为按服务器时间计算，刷新页面不会重置',verified:true,evidence:'pnpm test 8/8 通过'},{text:'在 Safari 和 Chrome 手动点过一遍',verified:false}],notDone:[{text:'没有上线',why:'等你决定发布方式'}],
+   decisions:[{question:'怎么上线这个修复？',context:'修复只改了登录页前端，不动后端接口。现在只在本地验证过。',options:[{label:'A',action:'今晚随常规发布一起上线',cost:'要等到今晚',risk:'几乎没有'},{label:'B',action:'现在单独热修复上线',cost:'占用一次发布窗口',risk:'和下午的发布冲突'}],recommend:'A',reason:'问题不影响登录本身，只是倒计时显示不对',ifNoReply:'按 A 处理，今晚随常规发布上线'}],
+   actions:[],parked:[{item:'上线后看一天登录失败率',condition:'发布完成',reviewBy:'2026-12-10'}],terms:[{term:'热修复',meaning:'不等常规发布，单独发一个只含这处修改的版本'}],carryOver:[]}},
+  'demo-5':{agentId:'demo-5',turnId:null,at:at('demo-5'),source:'fork',provider:'codex',card:{status:'delivered',headline:'执行记录分析完了，不需要你处理',request:'分析课程执行记录',done:[{text:'找出 3 处与计划不一致的步骤',verified:false}],notDone:[],decisions:[],actions:[],parked:[],terms:[],carryOver:[]}},
+ };
+}

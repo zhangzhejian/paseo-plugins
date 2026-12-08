@@ -24,6 +24,8 @@ export const handoffSchema=z.object({
  carryOver:z.array(z.string().trim().max(20)).max(10).default([]),
 });
 export type Handoff=z.infer<typeof handoffSchema>;
+export const handoffEntrySchema=z.object({agentId:z.string(),turnId:z.string().nullable(),at:z.string(),source:z.enum(['tool','fork']),provider:z.string(),card:handoffSchema});
+export type HandoffEntry=z.infer<typeof handoffEntrySchema>;
 
 const cjk=(s:string)=>(s.match(/[一-鿿]/g)??[]).length;
 const latin=(s:string)=>(s.match(/[A-Za-z]+/g)??[]).length;

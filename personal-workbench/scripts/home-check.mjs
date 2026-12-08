@@ -7,15 +7,15 @@ const base=process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5193',out=proces
 const b=name=>page.getByRole('button',{name,exact:true}),cards=()=>page.getByRole('button',{name:/^查看任务：/}),tab=name=>page.getByRole('tab',{name,exact:true});
 try{
  // 首页：正式插件每次打开都进入融合版任务指挥台；只有「首页」「列表」两个视图
- await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?busy&home');await expect(page.getByRole('heading',{name:'首页',exact:true})).toBeVisible();await expect(page.getByTestId('design-fusion')).toBeVisible();
- await expect(page.getByRole('tab',{name:/视图$/})).toHaveCount(2);for(const gone of ['仪表盘视图','指挥中心视图','风格对比视图'])await expect(tab(gone)).toHaveCount(0);checks.push('只有首页与列表两个视图');
- await tab('列表视图').click();await expect(cards().first()).toBeVisible();await page.reload();await expect(page.getByRole('heading',{name:'首页',exact:true})).toBeVisible();checks.push('重开回到首页');
+ await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?busy&home');await expect(page.getByRole('heading',{name:'指挥舱',exact:true})).toBeVisible();await expect(page.getByTestId('design-fusion')).toBeVisible();
+ await expect(page.getByRole('tab',{name:/视图$/})).toHaveCount(3);await expect(tab('队列视图')).toBeVisible();for(const gone of ['仪表盘视图','指挥中心视图','风格对比视图'])await expect(tab(gone)).toHaveCount(0);checks.push('队列、指挥舱、列表三个视图');
+ await tab('列表视图').click();await expect(cards().first()).toBeVisible();await page.reload();await expect(page.getByRole('heading',{name:'指挥舱',exact:true})).toBeVisible();checks.push('带 home 参数重开回到指挥舱');
  await page.screenshot({path:`${out}/home.png`,fullPage:true});
  for(const width of [320,390,768]){await page.setViewportSize({width,height:900});if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error(`首页 ${width}px 横向溢出`);}checks.push('320/390/768px 无横向溢出');
  await page.setViewportSize({width:1440,height:1100});
  await page.getByRole('button',{name:/^设计预览打开任务：/}).first().click();await expect(cards().first()).toBeVisible();await expect(b('下一条')).toBeVisible();checks.push('首页打开任务进入列表详情');
- await tab('首页视图').click();await b('设计预览需要你处理 12').click();await expect(cards()).toHaveCount(12);checks.push('首页指标跳转到对应列表');
- await b('重置全部筛选').click();await tab('首页视图').click();await page.getByRole('textbox',{name:'搜索任务',exact:true}).fill('no-match-home-20261204');
+ await tab('指挥舱视图').click();await b('设计预览需要你处理 12').click();await expect(cards()).toHaveCount(12);checks.push('首页指标跳转到对应列表');
+ await b('重置全部筛选').click();await tab('指挥舱视图').click();await page.getByRole('textbox',{name:'搜索任务',exact:true}).fill('no-match-home-20261204');
  await expect(b('设计预览需要你处理 0')).toBeVisible();await expect(page.getByTestId('design-fusion')).not.toContainText('NaN');checks.push('空任务范围显示零值，无无效数值');
  await page.getByRole('textbox',{name:'搜索任务',exact:true}).fill('');
  // 指挥舱动效：运行、暂停后画面静止、恢复、系统减少动态效果
