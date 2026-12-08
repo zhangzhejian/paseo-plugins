@@ -11,6 +11,8 @@ import {Store} from './server/store';
 import {Service} from './server/service';
 import {RemoteRecords} from './server/remote-records';
 import {LiveChanges} from './server/live';
+import {registerHandoff} from './server/handoff';
+import {handoffReadRpc,handoffCoverageRpc} from './shared/rpc';
 export default function contribute(server:PluginServerContext){
   const configured=process.env.PASEO_HOME;
   const home=configured?.startsWith('~/')?join(homedir(),configured.slice(2)):configured&&isAbsolute(configured)?configured:join(homedir(),'.paseo');
@@ -18,6 +20,9 @@ export default function contribute(server:PluginServerContext){
   const store=new Store(join(home,'plugin-data','personal-workbench','reviews.json'));
   const service=new Service(store),remote=new RemoteRecords(store);
   const changes=new LiveChanges();
+  const handoff=registerHandoff(server,join(home,'plugin-data','personal-workbench'),()=>changes.publish());
+  server.handle(handoffReadRpc,input=>handoff.store.read(input.agentIds));
+  server.handle(handoffCoverageRpc,()=>handoff.store.coverage());
   const preferences=new PreferencesStore(join(home,'plugin-data','personal-workbench','preferences.json'));
   server.handle(preferencesReadRpc,()=>preferences.read());
   server.handle(preferencesWriteRpc,input=>preferences.write(input));
@@ -40,5 +45,5 @@ export default function contribute(server:PluginServerContext){
   server.handle(boardRpc,(_,ctx)=>service.board(ctx.paseo));
   server.handle(detailRpc,(input,ctx)=>service.detail(ctx.paseo,input.id));
   server.handle(saveRpc,async(input,ctx)=>{const task=await service.save(ctx.paseo,input);changes.publish();return task;});
-  return ()=>{closeTokens();removeHooks.forEach(remove=>remove());settling.forEach(timer=>clearTimeout(timer));settling.clear();changes.close();};
+  return ()=>{handoff.close();closeTokens();removeHooks.forEach(remove=>remove());settling.forEach(timer=>clearTimeout(timer));settling.clear();changes.close();};
 }
