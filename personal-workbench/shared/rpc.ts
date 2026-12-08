@@ -22,6 +22,6 @@ export const replyReceiptClaimRpc=defineRpc({name:'workbench.reply.claim',input:
 export const replyReceiptSentRpc=defineRpc({name:'workbench.reply.sent',input:replyIdentity.extend({messageId:z.string().min(1).max(256)}),output:receiptSchema});
 
 import {handoffSchema} from './handoff';
-const handoffEntry=z.object({agentId:z.string(),turnId:z.string().nullable(),at:z.string(),source:z.enum(['tool','model']),provider:z.string(),card:handoffSchema});
+const handoffEntry=z.object({agentId:z.string(),turnId:z.string().nullable(),at:z.string(),source:z.enum(['tool','fork']),provider:z.string(),card:handoffSchema});
 export const handoffReadRpc=defineRpc({name:'workbench.handoff.read',input:z.object({agentIds:z.array(z.string().min(1).max(256)).max(500)}),output:z.record(z.string(),z.array(handoffEntry))});
-export const handoffCoverageRpc=defineRpc({name:'workbench.handoff.coverage',input:z.object({}),output:z.record(z.string(),z.object({tool:z.number(),model:z.number(),none:z.number()}))});
+export const handoffCoverageRpc=defineRpc({name:'workbench.handoff.coverage',input:z.object({}),output:z.record(z.string(),z.object({tool:z.number(),fork:z.number(),none:z.number()}))});

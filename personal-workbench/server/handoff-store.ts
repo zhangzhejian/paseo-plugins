@@ -4,9 +4,9 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {handoffSchema} from '../shared/handoff';
 
-export const handoffEntrySchema=z.object({agentId:z.string(),turnId:z.string().nullable(),at:z.string(),source:z.enum(['tool','model']),provider:z.string(),card:handoffSchema});
+export const handoffEntrySchema=z.object({agentId:z.string(),turnId:z.string().nullable(),at:z.string(),source:z.enum(['tool','fork']),provider:z.string(),card:handoffSchema});
 export type HandoffEntry=z.infer<typeof handoffEntrySchema>;
-const counts=z.object({tool:z.number(),model:z.number(),none:z.number()});
+const counts=z.object({tool:z.number(),fork:z.number(),none:z.number()});
 const fileSchema=z.object({version:z.literal(1),agents:z.record(z.string(),z.array(handoffEntrySchema)),days:z.record(z.string(),counts)});
 type HandoffFile=z.infer<typeof fileSchema>;
 const KEEP_PER_AGENT=5,KEEP_DAYS=60;
@@ -31,7 +31,7 @@ export class HandoffStore {
  add(entry:HandoffEntry){return this.mutate(data=>{const list=[entry,...(data.agents[entry.agentId]??[])].slice(0,KEEP_PER_AGENT);data.agents[entry.agentId]=list;this.bump(data,entry.at,entry.source);return entry;});}
  /** Count a finished turn that ended without any card. */
  miss(at:string){return this.mutate(data=>{this.bump(data,at,'none');});}
- private bump(data:HandoffFile,at:string,key:'tool'|'model'|'none'){const day=at.slice(0,10);const c=data.days[day]??{tool:0,model:0,none:0};c[key]+=1;data.days[day]=c;}
+ private bump(data:HandoffFile,at:string,key:'tool'|'fork'|'none'){const day=at.slice(0,10);const c=data.days[day]??{tool:0,fork:0,none:0};c[key]+=1;data.days[day]=c;}
  async read(agentIds:string[]){const data=await this.load();return Object.fromEntries(agentIds.map(id=>[id,data.agents[id]??[]]));}
  async coverage(){return (await this.load()).days;}
 }
