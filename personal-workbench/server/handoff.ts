@@ -86,7 +86,9 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
   if(!snapshot)throw Error('会话已不可用');
   const a=snapshot.agent;
   if(a.archivedAt)throw Error('会话已归档');
-  if(a.status!=='idle')throw Error('会话正在运行，等它停下再收尾归档');
+  // closed = the provider process has stopped; sending reopens it. Only a live turn or a pending permission blocks wrap-up.
+  if(a.status==='running'||a.status==='initializing')throw Error('会话正在运行，等它停下再收尾归档');
+  if(a.pendingPermissions?.length)throw Error('会话在等权限审批，请先到原会话处理');
   wrapping.add(agentId);
   try{await ref.send(WRAPUP_PROMPT);}catch(e){wrapping.delete(agentId);throw e;}
   return {ok:true as const};
