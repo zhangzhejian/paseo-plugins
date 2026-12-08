@@ -36,34 +36,33 @@ const css=(motion:boolean)=>`
 @keyframes ck-gyro1{from{transform:rotateY(0deg) rotateX(68deg)}to{transform:rotateY(360deg) rotateX(68deg)}}
 @keyframes ck-gyro2{from{transform:rotateX(360deg) rotateY(64deg)}to{transform:rotateX(0deg) rotateY(64deg)}}
 @keyframes ck-gyro3{from{transform:rotateZ(38deg) rotateX(74deg) rotateZ(0deg)}to{transform:rotateZ(38deg) rotateX(74deg) rotateZ(360deg)}}
+@keyframes ck-warp{0%{transform:scale(.3);opacity:0}20%{opacity:.85}80%{opacity:.85}100%{transform:scale(1.7);opacity:0}}
 @keyframes ck-floor{to{transform:translateY(46px)}}
 @keyframes ck-drift-a{to{transform:translate(18%,-12%) scale(1.15)}}
 @keyframes ck-drift-b{to{transform:translate(-16%,10%) scale(.9)}}
 @keyframes ck-beam{0%{transform:translateY(0);opacity:0}8%,92%{opacity:1}100%{transform:translateY(100%);opacity:0}}
 @keyframes ck-boot{0%{transform:scaleY(.1);opacity:0}40%{opacity:.12}100%{transform:scaleY(1);opacity:0}}
-@keyframes ck-rise{from{opacity:0;transform:translateY(22px) scale(.98);filter:blur(8px)}}
-@keyframes ck-core-in{from{opacity:0;transform:scale(.55) rotate(-50deg);filter:blur(10px)}}
+@keyframes ck-rise{from{opacity:0;transform:translateY(22px) scale(.98)}}
+@keyframes ck-core-in{from{opacity:0;transform:scale(.55) rotate(-50deg)}}
 @keyframes ck-in{from{opacity:0;transform:translateX(-14px)}}
-@keyframes ck-sheen{from{background-position:120% 0}to{background-position:-130% 0}}
-@keyframes ck-cta{50%{box-shadow:0 0 46px #5fe3ffb0,inset 0 1px #fff9}}
+@keyframes ck-cta{50%{opacity:1}}
 @keyframes ck-shine{0%,55%{transform:translateX(0) skewX(-20deg)}100%{transform:translateX(475%) skewX(-20deg)}}
 @keyframes ck-chev{0%,100%{opacity:.25}40%{opacity:1}}
 @keyframes ck-pip{0%,55%,100%{opacity:.65;transform:scaleY(1)}25%{opacity:1;transform:scaleY(1.35)}}
-@keyframes ck-link{to{background-position:14px 0}}
+@keyframes ck-link{to{transform:translateX(14px)}}
+@keyframes ck-link-fade{50%{opacity:.35}}
 @keyframes ck-ticker{to{transform:translateX(-50%)}}
 @keyframes ck-run{from{transform:translateX(0)}to{transform:translateX(433.333%)}}
 @keyframes ck-scanner{from{transform:translateX(0)}to{transform:translateX(calc(100cqw - 28px))}}
-@keyframes ck-flow{to{stroke-dashoffset:-1060}}
-@keyframes ck-dash{to{stroke-dashoffset:-120}}
-@keyframes ck-bar{50%{box-shadow:0 0 16px 1px var(--ck-c)}}
+@keyframes ck-bar{50%{opacity:.45}}
 
 #gallery-fusion{background:radial-gradient(ellipse 90% 520px at 50% -60px,#12396a 0%,transparent 70%),radial-gradient(ellipse at 100% 100%,#1c1250 0%,transparent 45%),#040a15;isolation:isolate}
 #gallery-fusion::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(460px circle at var(--mx,72%) var(--my,160px),#48cfff24,transparent 65%)}
-#gallery-fusion::after{content:'';position:absolute;inset:0;pointer-events:none;z-index:6;background:repeating-linear-gradient(0deg,#ffffff07 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
+#gallery-fusion::after{content:'';position:absolute;inset:0;pointer-events:none;z-index:6;background:repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 3px)}
 #gallery-fusion .ck-backdrop{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-#gallery-fusion .ck-aurora{position:absolute;width:60%;aspect-ratio:1;border-radius:50%;filter:blur(90px);opacity:.3}
-#gallery-fusion .ck-aurora.a{left:-18%;top:420px;background:#1668ff;animation:ck-drift-a 19s ease-in-out infinite alternate}
-#gallery-fusion .ck-aurora.b{right:-22%;top:900px;background:#7a3cff;animation:ck-drift-b 24s ease-in-out infinite alternate}
+#gallery-fusion .ck-aurora{position:absolute;width:60%;aspect-ratio:1;border-radius:50%;opacity:.3;will-change:transform}
+#gallery-fusion .ck-aurora.a{left:-18%;top:420px;background:radial-gradient(closest-side,#1668ff,#1668ff99 35%,transparent);animation:ck-drift-a 19s ease-in-out infinite alternate}
+#gallery-fusion .ck-aurora.b{right:-22%;top:900px;background:radial-gradient(closest-side,#7a3cff,#7a3cff99 35%,transparent);animation:ck-drift-b 24s ease-in-out infinite alternate}
 #gallery-fusion .ck-hexgrid{position:absolute;inset:0;opacity:.5;background:radial-gradient(circle at 1px 1px,#5fb8e02b 1px,transparent 1.6px) 0 0/26px 26px;-webkit-mask-image:linear-gradient(#000,transparent 85%);mask-image:linear-gradient(#000,transparent 85%)}
 #gallery-fusion .ck-beam{position:absolute;inset:0;opacity:0;animation:ck-beam 11s linear infinite}
 #gallery-fusion .ck-beam::before{content:'';position:absolute;left:0;right:0;top:-120px;height:120px;background:linear-gradient(transparent,#5fe3ff12)}
@@ -79,7 +78,8 @@ const css=(motion:boolean)=>`
 #gallery-fusion [data-testid="ck-panel"]{background:linear-gradient(160deg,#0c2138e6,#06101ef0);animation:ck-rise .8s cubic-bezier(.2,.8,.2,1) backwards}
 #gallery-fusion [data-testid="ck-panel"]::after{content:'';position:absolute;pointer-events:none;inset:-1px;background:linear-gradient(#6adfff,#6adfff) top left/14px 2px no-repeat,linear-gradient(#6adfff,#6adfff) top left/2px 14px no-repeat,linear-gradient(#6adfff,#6adfff) bottom right/14px 2px no-repeat,linear-gradient(#6adfff,#6adfff) bottom right/2px 14px no-repeat;opacity:.8}
 #gallery-fusion [data-testid="ck-hero"]{container-type:inline-size;background:radial-gradient(ellipse 55% 65% at 50% 46%,#10426b66,transparent 70%),linear-gradient(180deg,#071323b0,#050c18e0);animation:ck-rise .7s cubic-bezier(.2,.8,.2,1) backwards}
-#gallery-fusion .ck-stars{position:absolute;inset:0;width:100%;height:100%;-webkit-mask-image:radial-gradient(ellipse 34% 62% at 50% 46%,#000 50%,#0000001f 100%);mask-image:radial-gradient(ellipse 34% 62% at 50% 46%,#000 50%,#0000001f 100%)}
+#gallery-fusion .ck-stars canvas{position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 46%;opacity:.7;will-change:transform,opacity;animation:ck-warp 6s cubic-bezier(.55,0,1,.45) infinite}
+#gallery-fusion .ck-stars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;-webkit-mask-image:radial-gradient(ellipse 34% 62% at 50% 46%,#000 50%,#0000001f 100%);mask-image:radial-gradient(ellipse 34% 62% at 50% 46%,#000 50%,#0000001f 100%)}
 #gallery-fusion .ck-floor{position:absolute;left:0;right:0;bottom:0;height:48%;perspective:300px;perspective-origin:50% 0;overflow:hidden;pointer-events:none;-webkit-mask-image:linear-gradient(transparent,#000 75%);mask-image:linear-gradient(transparent,#000 75%)}
 #gallery-fusion .ck-floor i{position:absolute;left:-70%;right:-70%;top:0;height:320%;transform-origin:50% 0;transform:rotateX(76deg);overflow:hidden}
 #gallery-fusion .ck-floor b{position:absolute;inset:-46px 0 0 0;background:linear-gradient(#45d2ffcc 2px,transparent 2px) 0 0/100% 46px,linear-gradient(90deg,#45d2ffa6 2px,transparent 2px) 0 0/46px 100%;animation:ck-floor 1.5s linear infinite}
@@ -89,13 +89,14 @@ const css=(motion:boolean)=>`
 #gallery-fusion .ck-tilt{width:100%;max-width:470px;transform:perspective(1000px) rotateX(calc(var(--ty,0)*-6deg)) rotateY(calc(var(--tx,0)*7deg));transition:transform .3s ease-out}
 #gallery-fusion .ck-core{position:relative;width:100%;aspect-ratio:1;perspective:900px;animation:ck-core-in 1.3s cubic-bezier(.2,.9,.2,1) backwards}
 #gallery-fusion .ck-core svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-#gallery-fusion .ck-core .o{transform-origin:240px 240px}
-#gallery-fusion .ck-core .c{transform-box:fill-box;transform-origin:center}
-#gallery-fusion .ck-halo{animation:ck-halo 4.5s ease-in-out infinite}
-#gallery-fusion .ck-sonar{opacity:.2;animation:ck-sonar 4.2s cubic-bezier(.2,.6,.4,1) infinite}
+/* 每个循环动效都是独立的 HTML/SVG 图层，只动 transform/opacity，由合成器处理，不重绘 SVG 内容 */
+#gallery-fusion .ck-core .ck-orbit{will-change:transform}
+#gallery-fusion .ck-halo{position:absolute;inset:.4%;border-radius:50%;background:radial-gradient(closest-side,#3fb8ff57,#6b5bff1f 55%,#6b5bff00);animation:ck-halo 4.5s ease-in-out infinite}
+#gallery-fusion .ck-sonar{position:absolute;inset:.8%;border-radius:50%;border:1.5px solid #5fe3ff;opacity:.2;animation:ck-sonar 4.2s cubic-bezier(.2,.6,.4,1) infinite}
+#gallery-fusion .ck-blip,#gallery-fusion .ck-attn{position:absolute;border-radius:50%;pointer-events:none}
 #gallery-fusion .ck-blip{opacity:.95;animation:ck-blip 6s ease-in-out infinite}
-#gallery-fusion .ck-attn{opacity:.5;animation:ck-ping 2.2s ease-out infinite}
-#gallery-fusion .ck-sweep{position:absolute;inset:7%;border-radius:50%;mix-blend-mode:screen;background:conic-gradient(from 0deg,transparent 0 50%,#5fe3ff14 68%,#5fe3ff4d 90%,#7feaffa6 99%,#c9f8ffcc 100%);-webkit-mask:radial-gradient(closest-side,transparent 59%,#000 60%);mask:radial-gradient(closest-side,transparent 59%,#000 60%);animation:ck-spin 6s linear infinite}
+#gallery-fusion .ck-attn{border:1.2px solid;opacity:.5;animation:ck-ping 2.2s ease-out infinite}
+#gallery-fusion .ck-sweep{position:absolute;inset:7%;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 50%,#5fe3ff14 68%,#5fe3ff4d 90%,#7feaffa6 99%,#c9f8ffcc 100%);-webkit-mask:radial-gradient(closest-side,transparent 59%,#000 60%);mask:radial-gradient(closest-side,transparent 59%,#000 60%);animation:ck-spin 6s linear infinite}
 #gallery-fusion .ck-gyro{position:absolute;inset:2%;border-radius:50%;border:1px solid #5fe3ff4d;border-top-color:#e4fcff;border-bottom-color:transparent;pointer-events:none}
 #gallery-fusion .ck-gyro.g1{transform:rotateY(28deg) rotateX(68deg);animation:ck-gyro1 13s linear infinite}
 #gallery-fusion .ck-gyro.g2{inset:6%;border-color:#9b8cff66;border-left-color:#d9d2ff;border-right-color:transparent;transform:rotateX(40deg) rotateY(64deg);animation:ck-gyro2 17s linear infinite}
@@ -104,14 +105,14 @@ const css=(motion:boolean)=>`
 
 /* 标题 */
 #gallery-fusion .ck-title{position:relative;margin:0;font:700 40px/1.15 system-ui,sans-serif;letter-spacing:3px;color:#f2fbff;text-shadow:0 0 22px #5fe3ff99,0 0 2px #fff}
-#gallery-fusion .ck-sub{font:600 21px/1.4 system-ui,sans-serif;letter-spacing:1px;background:linear-gradient(100deg,#5fe3ff 0 38%,#fff 50%,#9b8cff 62% 100%);background-size:260% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ck-sheen 4.5s linear infinite}
+#gallery-fusion .ck-sub{font:600 21px/1.4 system-ui,sans-serif;letter-spacing:1px;background:linear-gradient(100deg,#5fe3ff 0 38%,#fff 50%,#9b8cff 62% 100%);background-size:260% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;background-position:60% 0}
 #gallery-fusion .ck-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#5fe3ff;box-shadow:0 0 12px 2px #5fe3ff;animation:ck-breathe 1.6s ease-in-out infinite}
 #gallery-fusion .ck-scanner{container-type:inline-size;position:relative;flex:1;min-width:30px;height:3px;background:repeating-linear-gradient(90deg,#5fe3ff33 0 2px,transparent 2px 6px);overflow:hidden}
 #gallery-fusion .ck-scanner::after{content:'';position:absolute;top:0;left:0;width:28px;height:100%;background:linear-gradient(90deg,transparent,#aef4ff,transparent);box-shadow:0 0 10px #5fe3ff;animation:ck-scanner 2.6s ease-in-out infinite alternate}
 
 /* 主操作 */
 #gallery-fusion [data-testid^="ck-cta"]{background:linear-gradient(90deg,#5fe3ff,#59a8ff);box-shadow:0 0 24px #5fe3ff66,inset 0 1px #fff9;overflow:hidden}
-#gallery-fusion [data-testid="ck-cta-hot"]{animation:ck-cta 2.2s ease-in-out infinite}
+#gallery-fusion .ck-cta-glow{position:absolute;inset:0;border-radius:3px;pointer-events:none;box-shadow:0 0 46px #5fe3ffb0;opacity:0;animation:ck-cta 2.2s ease-in-out infinite}
 #gallery-fusion [data-testid^="ck-cta"]::after{content:'';position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,#ffffffd0,transparent);transform:skewX(-20deg);animation:ck-shine 3s ease-in-out infinite}
 #gallery-fusion .ck-chev i{font-style:normal;animation:ck-chev 1.2s linear infinite}
 #gallery-fusion .ck-chev i:nth-child(2){animation-delay:.15s}
@@ -121,9 +122,9 @@ const css=(motion:boolean)=>`
 ${stateColors.map((c,i)=>`#gallery-fusion [data-testid="ck-callout-${i}"],#gallery-fusion [data-testid="ck-row-${i}"]{--ck-c:${c}}`).join('\n')}
 #gallery-fusion [data-testid^="ck-callout"]{background:linear-gradient(140deg,#0c2138f2,#071220f2);transition:transform .18s,box-shadow .18s;animation:ck-rise .8s cubic-bezier(.2,.8,.2,1) backwards}
 #gallery-fusion [data-testid^="ck-callout"]:hover{transform:translateY(-3px);box-shadow:0 0 34px -4px var(--ck-c),inset 0 1px #7be7ff1c}
-#gallery-fusion [data-testid^="ck-callout"]::after{content:'';position:absolute;top:50%;width:30px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--ck-c),transparent) 0 0/14px 100% repeat-x;opacity:.9;animation:ck-link 1s linear infinite}
+#gallery-fusion [data-testid^="ck-callout"]::after{content:'';position:absolute;top:50%;width:30px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--ck-c),transparent) 0 0/14px 100% repeat-x;opacity:.9;animation:ck-link-fade 2s ease-in-out infinite}
 #gallery-fusion [data-testid="ck-callout-0"]::after,#gallery-fusion [data-testid="ck-callout-1"]::after{right:-31px}
-#gallery-fusion [data-testid="ck-callout-2"]::after,#gallery-fusion [data-testid="ck-callout-3"]::after{left:-31px;animation-direction:reverse}
+#gallery-fusion [data-testid="ck-callout-2"]::after,#gallery-fusion [data-testid="ck-callout-3"]::after{left:-31px}
 @container (max-width:880px){#gallery-fusion [data-testid^="ck-callout"]::after{display:none}#gallery-fusion .ck-floor{height:20%;opacity:.55}}
 #gallery-fusion .ck-pips{display:flex;flex-wrap:wrap;gap:3px;min-height:12px;align-items:center}
 #gallery-fusion .ck-pips i{width:4px;height:10px;border-radius:1px;background:var(--ck-c);opacity:.75;box-shadow:0 0 6px var(--ck-c)}
@@ -138,8 +139,9 @@ ${stateColors.map((c,i)=>`#gallery-fusion [data-testid="ck-callout-${i}"],#galle
 #gallery-fusion .ck-ping::after{content:'';position:absolute;inset:-1px;border-radius:50%;border:1px solid #5ce6c8;animation:ck-ping 2s ease-out infinite}
 #gallery-fusion .ck-ping.off{background:#55687a;box-shadow:none}
 #gallery-fusion .ck-ping.off::after{display:none}
-#gallery-fusion .ck-link{height:2px;flex:1;min-width:16px;opacity:.75;background:repeating-linear-gradient(90deg,#5fe3ff 0 6px,transparent 6px 14px);animation:ck-link .9s linear infinite}
-#gallery-fusion .ck-link.off{background:repeating-linear-gradient(90deg,#55687a 0 2px,transparent 2px 10px);animation:none}
+#gallery-fusion .ck-link{position:relative;height:2px;flex:1;min-width:16px;opacity:.75;overflow:hidden}
+#gallery-fusion .ck-link i{position:absolute;top:0;bottom:0;left:-14px;right:0;background:repeating-linear-gradient(90deg,#5fe3ff 0 6px,transparent 6px 14px);animation:ck-link .9s linear infinite}
+#gallery-fusion .ck-link.off i{background:repeating-linear-gradient(90deg,#55687a 0 2px,transparent 2px 10px);animation:none}
 
 /* 滚动队列：内容是真实待处理任务 */
 #gallery-fusion .ck-ticker{position:relative;overflow:hidden;white-space:nowrap;border-top:1px solid #1d4059;border-bottom:1px solid #1d4059;background:linear-gradient(90deg,#5fe3ff14,transparent 30%,transparent 70%,#9b8cff14);padding:9px 0;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#8fb0c6;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
@@ -159,9 +161,9 @@ ${stateColors.map((c,i)=>`#gallery-fusion [data-testid="ck-callout-${i}"],#galle
 #gallery-fusion [data-testid="ck-cell"]:hover{transform:translateY(-4px);border-color:#5fe3ff;box-shadow:0 14px 34px -10px #5fe3ff66}
 #gallery-fusion .ck-shimmer{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #gallery-fusion .ck-shimmer::after{content:'';position:absolute;top:0;left:-30%;width:30%;height:100%;background:linear-gradient(90deg,transparent,#ffffffcc,transparent);animation:ck-run 3.8s ease-in-out infinite}
-#gallery-fusion .ck-flow{animation:ck-flow 3.6s linear infinite}
-#gallery-fusion .ck-live{transform-box:fill-box;transform-origin:center;animation:ck-ping 1.8s ease-out infinite}
-#gallery-fusion .ck-ring-dash{animation:ck-dash 5s linear infinite}
+#gallery-fusion .ck-live{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:1.5px solid #e4fcff;pointer-events:none;animation:ck-ping 1.8s ease-out infinite}
+#gallery-fusion .ck-ring{position:relative;width:44px;height:44px}
+#gallery-fusion .ck-ring-dash{position:absolute;left:11.5px;top:11.5px;width:21px;height:21px;border-radius:50%;border:1px dashed #5fe3ff80;animation:ck-spin 5s linear infinite}
 #gallery-fusion [role="button"]:focus-visible{outline:2px solid #aef4ff;outline-offset:2px}
 ${motion?'':'#gallery-fusion *,#gallery-fusion *::before,#gallery-fusion *::after{animation:none!important}#gallery-fusion .ck-sweep{display:none}'}
 @media(prefers-reduced-motion:reduce){#gallery-fusion *,#gallery-fusion *::before,#gallery-fusion *::after{animation:none!important;transition:none!important}#gallery-fusion .ck-sweep{display:none}}
@@ -178,30 +180,32 @@ function EdgeGlow(){
  return web?<span ref={ref} className="ck-edge" aria-hidden="true"><i/></span>:null;
 }
 
-/** 装饰星流：从核心向外漂移的粒子，不对应任何数据。motion 为 false 时只画一帧静态画面。 */
+/**
+ * 装饰星流：三层静态星图只在尺寸变化时绘制一次，再用 transform/opacity 循环放大淡出，
+ * 由合成器完成运动，不再每帧重画画布。不对应任何数据。motion 为 false 时显示静止画面。
+ */
+const STAR_LAYERS=3,STARS_PER_LAYER=60;
 function StarField({motion}:{motion:boolean}){
- const ref=useRef<HTMLCanvasElement>(null);
- const stars=useRef(Array.from({length:150},(_,i)=>({a:Math.random()*Math.PI*2,r:Math.random(),v:.25+Math.random()*.75,violet:i%4===0})));
+ const ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{
-  const canvas=ref.current,g=canvas?.getContext('2d');if(!canvas||!g)return;
-  let frame=0,last=0,w=0,h=0;const ratio=Math.min(1.5,globalThis.devicePixelRatio||1);
-  const draw=(step:number)=>{
-   g.clearRect(0,0,w,h);const cx=w/2,cy=h*.46,reach=Math.hypot(w,h)/2;
-   for(const s of stars.current){
-    s.r+=step*s.v*(.04+s.r*.5);if(s.r>1.05){s.r=.03+Math.random()*.12;s.a=Math.random()*Math.PI*2;}
-    const tail=Math.max(0,s.r-.012-s.r*s.v*.07),cos=Math.cos(s.a),sin=Math.sin(s.a)*.82;
-    g.globalAlpha=Math.min(1,s.r*1.6)*.85;g.lineWidth=.5+s.r*1.5;g.strokeStyle=s.violet?'#B4A8FF':'#8FEBFF';
-    g.beginPath();g.moveTo(cx+cos*tail*reach,cy+sin*tail*reach);g.lineTo(cx+cos*s.r*reach,cy+sin*s.r*reach);g.stroke();
-   }
+  const box=ref.current;if(!box)return;
+  const canvases=Array.from(box.querySelectorAll('canvas'));
+  const draw=()=>{
+   const w=box.clientWidth,h=box.clientHeight,ratio=Math.min(1.5,globalThis.devicePixelRatio||1),cx=w/2,cy=h*.46,reach=Math.hypot(w,h)/2;
+   canvases.forEach(canvas=>{
+    const g=canvas.getContext('2d');if(!g)return;
+    canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);g.setTransform(ratio,0,0,ratio,0,0);g.lineCap='round';
+    for(let k=0;k<STARS_PER_LAYER;k++){
+     const a=Math.random()*Math.PI*2,r=.08+Math.random()*.55,tail=r*.82,cos=Math.cos(a),sin=Math.sin(a)*.82;
+     g.globalAlpha=.55+Math.random()*.4;g.lineWidth=.5+r*1.2;g.strokeStyle=k%4===0?'#B4A8FF':'#8FEBFF';
+     g.beginPath();g.moveTo(cx+cos*tail*reach,cy+sin*tail*reach);g.lineTo(cx+cos*r*reach,cy+sin*r*reach);g.stroke();
+    }
+   });
   };
-  const size=()=>{w=canvas.clientWidth;h=canvas.clientHeight;canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);g.setTransform(ratio,0,0,ratio,0,0);g.lineCap='round';draw(0);};
-  const observer=new ResizeObserver(size);observer.observe(canvas);size();
-  const tick=(time:number)=>{draw(Math.min(.05,last?(time-last)/1000:0));last=time;frame=requestAnimationFrame(tick);};
-  if(motion)frame=requestAnimationFrame(tick);
-  canvas.dataset.running=String(motion);
-  return()=>{cancelAnimationFrame(frame);observer.disconnect();};
- },[motion]);
- return <canvas ref={ref} className="ck-stars" aria-hidden="true"/>;
+  const observer=new ResizeObserver(draw);observer.observe(box);draw();
+  return()=>observer.disconnect();
+ },[]);
+ return <div ref={ref} className="ck-stars" aria-hidden="true" data-running={String(motion)}>{Array.from({length:STAR_LAYERS},(_,i)=><canvas key={i} style={{animationDelay:`${-i*6/STAR_LAYERS}s`}}/>)}</div>;
 }
 
 /** 鼠标位置驱动聚光与核心倾斜；动效停止时清除。 */
@@ -224,26 +228,27 @@ function Core({counts,total}:{counts:number[];total:number}){
  const segs=counts.map((n,i)=>{const frac=total?n/total:0,start=acc;acc+=frac;return {n,i,start,frac};});
  const dots=segs.flatMap(s=>{const shown=Math.min(24,s.n);return Array.from({length:shown},(_,k)=>{const f=s.start+(k+.5)/shown*s.frac,a=f*2*Math.PI-Math.PI/2;return {key:`${s.i}-${k}`,i:s.i,f,x:240+Math.cos(a)*196,y:240+Math.sin(a)*196};});});
  return <div className="ck-tilt"><div className="ck-core" role="img" aria-label={`任务状态分布：需要你 ${counts[0]}，待验收 ${counts[1]}，执行中 ${counts[2]}，待梳理 ${counts[3]}，共 ${total} 项未验收`}>
+  <div className="ck-halo" aria-hidden="true"/>
+  {[0,1.4,2.8].map(delay=><div key={delay} className="ck-sonar" aria-hidden="true" style={{animationDelay:`${delay}s`}}/>)}
+  <svg className="ck-orbit" viewBox="0 0 480 480" aria-hidden="true" style={{animation:'ck-spin 80s linear infinite'}}>{Array.from({length:72},(_,i)=>{const a=i*Math.PI/36,major=i%6===0,r=major?222:227;return <line key={i} x1={240+Math.cos(a)*r} y1={240+Math.sin(a)*r} x2={240+Math.cos(a)*233} y2={240+Math.sin(a)*233} stroke={major?'#9FDFF5':'#3F6C88'} strokeWidth={major?2:1}/>;})}</svg>
+  <svg className="ck-orbit" viewBox="0 0 480 480" aria-hidden="true" fill="none" style={{animation:'ck-spin-r 22s linear infinite'}}><circle cx="240" cy="240" r="214" stroke={C.cyan} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="120 200 30 150 70 775"/><circle cx="240" cy="240" r="214" stroke={C.violet} strokeWidth="1" strokeOpacity=".5" strokeDasharray="2 9"/></svg>
   <svg viewBox="0 0 480 480" aria-hidden="true">
    <defs>
-    <radialGradient id="ck-halo"><stop stopColor="#3FB8FF" stopOpacity=".34"/><stop offset=".55" stopColor="#6B5BFF" stopOpacity=".12"/><stop offset="1" stopColor="#6B5BFF" stopOpacity="0"/></radialGradient>
     <radialGradient id="ck-disc"><stop stopColor="#0E3152"/><stop offset=".8" stopColor="#071626"/><stop offset="1" stopColor="#050E1B"/></radialGradient>
     <filter id="ck-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
    </defs>
-   <circle className="ck-halo c" cx="240" cy="240" r="238" fill="url(#ck-halo)"/>
-   {[0,1.4,2.8].map(delay=><circle key={delay} className="ck-sonar c" cx="240" cy="240" r="236" fill="none" stroke={C.cyan} strokeWidth="1.5" style={{animationDelay:`${delay}s`}}/>)}
-   <g className="o" style={{animation:'ck-spin 80s linear infinite'}}>{Array.from({length:72},(_,i)=>{const a=i*Math.PI/36,major=i%6===0,r=major?222:227;return <line key={i} x1={240+Math.cos(a)*r} y1={240+Math.sin(a)*r} x2={240+Math.cos(a)*233} y2={240+Math.sin(a)*233} stroke={major?'#9FDFF5':'#3F6C88'} strokeWidth={major?2:1}/>;})}</g>
-   <g className="o" fill="none" style={{animation:'ck-spin-r 22s linear infinite'}}><circle cx="240" cy="240" r="214" stroke={C.cyan} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="120 200 30 150 70 775"/><circle cx="240" cy="240" r="214" stroke={C.violet} strokeWidth="1" strokeOpacity=".5" strokeDasharray="2 9"/></g>
    <circle cx="240" cy="240" r={R} fill="none" stroke="#12283F" strokeWidth="16"/>
    {segs.map(s=>{const size=Math.max(0,s.frac*L-7);return s.n>0?<g key={s.i} transform="rotate(-90 240 240)" fill="none" stroke={stateColors[s.i]} strokeDasharray={`${size} ${L-size}`} strokeDashoffset={-s.start*L}><circle cx="240" cy="240" r={R} strokeWidth="24" opacity=".4" filter="url(#ck-blur)"/><circle cx="240" cy="240" r={R} strokeWidth="10" strokeLinecap="round"/></g>:null;})}
-   {dots.map(dot=><g key={dot.key}>{dot.i===0&&<circle className="ck-attn c" cx={dot.x} cy={dot.y} r="4" fill="none" stroke={stateColors[0]} strokeWidth="1.2" style={{animationDelay:`${-dot.f*9}s`}}/>}<circle className="ck-blip c" cx={dot.x} cy={dot.y} r={dot.i===0?4:3.2} fill={stateColors[dot.i]} style={{animationDelay:`${dot.f*6-6}s`}}/></g>)}
-   <g className="o" fill="none" style={{animation:'ck-spin 30s linear infinite'}}><circle cx="240" cy="240" r="140" stroke="#7FDDF5" strokeOpacity=".55" strokeDasharray="16 8 2 8"/></g>
    <circle cx="240" cy="240" r="124" fill="url(#ck-disc)" stroke="#2E6E93" strokeOpacity=".8"/>
-   <g className="o" fill="none" style={{animation:'ck-spin-r 46s linear infinite'}}><polygon points={Array.from({length:6},(_,i)=>`${240+Math.cos(i*Math.PI/3)*112},${240+Math.sin(i*Math.PI/3)*112}`).join(' ')} stroke={C.cyan} strokeOpacity=".28"/></g>
-   <g className="o" fill="none" style={{animation:'ck-spin 12s linear infinite'}}><circle cx="240" cy="240" r="102" stroke={C.cyan} strokeWidth="2" strokeLinecap="round" strokeDasharray="46 168"/></g>
    <path d="M6 60V6H60 M420 6H474V60 M6 420V474H60 M420 474H474V420" fill="none" stroke="#6AB8D0" strokeOpacity=".75" strokeWidth="1.5"/>
    <path d="M0 240H10 M470 240H480 M240 0V10 M240 470V480" stroke="#9FDFF5" strokeWidth="2"/>
   </svg>
+  {dots.map(dot=>{const r=dot.i===0?4:3.2,at=(radius:number)=>({left:`${(dot.x-radius)/4.8}%`,top:`${(dot.y-radius)/4.8}%`,width:`${radius/2.4}%`,height:`${radius/2.4}%`});return [
+   dot.i===0&&<span key={`${dot.key}-attn`} className="ck-attn" aria-hidden="true" style={{...at(4),borderColor:stateColors[0],animationDelay:`${-dot.f*9}s`}}/>,
+   <span key={dot.key} className="ck-blip" aria-hidden="true" style={{...at(r),background:stateColors[dot.i],animationDelay:`${dot.f*6-6}s`}}/>];})}
+  <svg className="ck-orbit" viewBox="0 0 480 480" aria-hidden="true" fill="none" style={{animation:'ck-spin 30s linear infinite'}}><circle cx="240" cy="240" r="140" stroke="#7FDDF5" strokeOpacity=".55" strokeDasharray="16 8 2 8"/></svg>
+  <svg className="ck-orbit" viewBox="0 0 480 480" aria-hidden="true" fill="none" style={{animation:'ck-spin-r 46s linear infinite'}}><polygon points={Array.from({length:6},(_,i)=>`${240+Math.cos(i*Math.PI/3)*112},${240+Math.sin(i*Math.PI/3)*112}`).join(' ')} stroke={C.cyan} strokeOpacity=".28"/></svg>
+  <svg className="ck-orbit" viewBox="0 0 480 480" aria-hidden="true" fill="none" style={{animation:'ck-spin 12s linear infinite'}}><circle cx="240" cy="240" r="102" stroke={C.cyan} strokeWidth="2" strokeLinecap="round" strokeDasharray="46 168"/></svg>
   <div className="ck-sweep" aria-hidden="true"/>
   <div className="ck-gyro g1" aria-hidden="true"/><div className="ck-gyro g2" aria-hidden="true"/><div className="ck-gyro g3" aria-hidden="true"/>
   <svg viewBox="0 0 480 480" aria-hidden="true">
@@ -259,7 +264,7 @@ function Chart({values,empty}:{values:number[];empty:boolean}){
  if(!web)return <View style={{height:100,flexDirection:'row',alignItems:'flex-end'}}>{values.map((v,i)=><View key={i} style={{flex:1,height:Math.max(1,v/max*100),backgroundColor:C.cyan}}/>)}</View>;
  const x=(i:number)=>i*w/Math.max(1,values.length-1),y=(v:number)=>h-v/max*(h-34);
  const points=values.map((v,i)=>`${x(i)},${y(v)}`).join(' '),peak=values.indexOf(Math.max(...values));
- return <svg viewBox={`0 0 ${w} ${h+28}`} role="img" aria-label={empty?'暂无实时输出数据':`最近三十分钟输出趋势，每格十秒，峰值 ${max} tokens`} style={{width:'100%',display:'block',overflow:'visible'}}>
+ return <div style={{position:'relative'}}><svg viewBox={`0 0 ${w} ${h+28}`} role="img" aria-label={empty?'暂无实时输出数据':`最近三十分钟输出趋势，每格十秒，峰值 ${max} tokens`} style={{width:'100%',display:'block',overflow:'visible'}}>
   <defs><linearGradient id="ck-area" x1="0" y1="0" x2="0" y2="1"><stop stopColor={C.cyan} stopOpacity=".42"/><stop offset="1" stopColor={C.cyan} stopOpacity="0"/></linearGradient><linearGradient id="ck-stroke" x1="0" y1="0" x2="1" y2="0"><stop stopColor={C.violet}/><stop offset=".6" stopColor={C.cyan}/><stop offset="1" stopColor="#E4FCFF"/></linearGradient><filter id="ck-line-glow" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="5"/></filter></defs>
   {[0,1,2,3].map(i=><line key={i} x1="0" x2={w} y1={i*h/3} y2={i*h/3} stroke="#5FB8E0" opacity=".16" strokeDasharray="2 6"/>)}
   {Array.from({length:13},(_,i)=><line key={i} x1={i*w/12} x2={i*w/12} y1="0" y2={h} stroke="#5FB8E0" opacity=".08"/>)}
@@ -267,14 +272,11 @@ function Chart({values,empty}:{values:number[];empty:boolean}){
    <polygon points={`0,${h} ${points} ${w},${h}`} fill="url(#ck-area)"/>
    <polyline points={points} fill="none" stroke={C.cyan} strokeWidth="7" opacity=".45" filter="url(#ck-line-glow)"/>
    <polyline points={points} fill="none" stroke="url(#ck-stroke)" strokeWidth="2.2" strokeLinejoin="round"/>
-   {/* 光流只在最新采样有真实输出时播放 */}
-   {motion&&lastValue>0&&<polyline className="ck-flow" points={points} fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeDasharray="46 1014"/>}
    {values[peak]>0&&<g><line x1={x(peak)} x2={x(peak)} y1={y(values[peak])} y2={h} stroke="#E4FCFF" opacity=".35" strokeDasharray="2 4"/><rect x={x(peak)-3.5} y={y(values[peak])-3.5} width="7" height="7" fill="#E4FCFF" transform={`rotate(45 ${x(peak)} ${y(values[peak])})`}/><text x={Math.min(w-90,Math.max(90,x(peak)))} y={Math.max(13,y(values[peak])-12)} fill="#E4FCFF" fontSize="15" fontFamily="monospace" textAnchor="middle">峰值 {fmt(values[peak])} / 10s</text></g>}
-   {lastValue>0&&<circle className="ck-live" cx={w} cy={y(lastValue)} r="5" fill="none" stroke="#E4FCFF" strokeWidth="1.5"/>}
    <circle cx={w} cy={y(lastValue)} r="3.5" fill="#E4FCFF"/>
   </>}
   <g fill="#8FB0C6" fontSize="14" fontFamily="monospace"><text x="0" y={h+22}>−30m</text><text x={w/2} y={h+22} textAnchor="middle">−15m</text><text x={w} y={h+22} textAnchor="end">NOW</text></g>
- </svg>;
+ </svg>{!empty&&motion&&lastValue>0&&<span className="ck-live" aria-hidden="true" style={{left:'100%',top:`${y(lastValue)/(h+28)*100}%`}}/>}</div>;
 }
 
 function Panel({title,code,note,delay,children}:{title:string;code:string;note?:string;delay:number;children:ReactNode}){
@@ -338,7 +340,7 @@ export function Cockpit({tasks,hosts,now,onOpen,onShow,liveTokens,effects,onTogg
   <Text style={{color:C.cyan}}>↗</Text>
  </Pressable>):<Text style={{color:C.muted,fontSize:13}}>当前范围没有此类任务。</Text>}</View>;
 
- const ring=(list:Task[])=>{if(!web)return null;const L=2*Math.PI*17;let acc=0;return <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="none" stroke="#12283F" strokeWidth="5"/>{groups4.map((g,i)=>{const n=list.filter(t=>groupOf(t.bucket)===g).length,size=n/list.length*L,start=acc;acc+=size;return n?<circle key={g} cx="22" cy="22" r="17" fill="none" stroke={stateColors[i]} strokeWidth="5" strokeDasharray={`${Math.max(.5,size-1.5)} ${L}`} strokeDashoffset={-start} transform="rotate(-90 22 22)"/>:null;})}<circle className="ck-ring-dash" cx="22" cy="22" r="10.5" fill="none" stroke={C.cyan} strokeOpacity=".5" strokeDasharray="3 5"/></svg>;};
+ const ring=(list:Task[])=>{if(!web)return null;const L=2*Math.PI*17;let acc=0;return <div className="ck-ring" aria-hidden="true"><span className="ck-ring-dash"/><svg viewBox="0 0 44 44" width="44" height="44" style={{position:'absolute',inset:0}}><circle cx="22" cy="22" r="17" fill="none" stroke="#12283F" strokeWidth="5"/>{groups4.map((g,i)=>{const n=list.filter(t=>groupOf(t.bucket)===g).length,size=n/list.length*L,start=acc;acc+=size;return n?<circle key={g} cx="22" cy="22" r="17" fill="none" stroke={stateColors[i]} strokeWidth="5" strokeDasharray={`${Math.max(.5,size-1.5)} ${L}`} strokeDashoffset={-start} transform="rotate(-90 22 22)"/>:null;})}</svg></div>;};
 
  return <>
   {web&&<style>{css(motion)}</style>}
@@ -362,7 +364,7 @@ export function Cockpit({tasks,hosts,now,onOpen,onShow,liveTokens,effects,onTogg
      {web?<><div className="ck-title" role="heading" aria-level={2} data-text="任务指挥舱">任务指挥舱</div><div className="ck-sub">全局态势，实时掌握。</div></>:<Text accessibilityRole="header" style={{color:C.ink,fontSize:34,fontWeight:'700'}}>任务指挥舱</Text>}
      <Text style={{color:C.muted,fontSize:13,lineHeight:22}}>{running.length} 项正在推进，{reviews.length} 项等待验收。{'\n'}{needs.length?`${needs.length} 项任务需要你的判断或操作。`:'目前没有任务需要你介入。'}</Text>
      <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:12,marginTop:4}}>
-      <Pressable testID={needs.length?'ck-cta-hot':'ck-cta'} accessibilityRole="button" accessibilityLabel="开始处理优先任务" onPress={()=>needs[0]?onOpen(needs[0]):onShow({bucket:'review'})} style={{backgroundColor:C.cyan,borderRadius:3,paddingHorizontal:20,paddingVertical:13,flexDirection:'row',gap:8,alignItems:'center'}}><Text style={{color:'#04121F',fontWeight:'800',fontSize:12,letterSpacing:1}}>{needs.length?'处理优先任务':'查看待验收成果'}</Text>{web?<span className="ck-chev" aria-hidden="true" style={{color:'#04121F',fontWeight:800,fontSize:13,letterSpacing:-2}}><i>›</i><i>›</i><i>›</i></span>:<Text style={{color:'#04121F'}}>↗</Text>}</Pressable>
+      {web?<div style={{position:'relative'}}>{needs.length>0&&<span className="ck-cta-glow" aria-hidden="true"/>}<Pressable testID={needs.length?'ck-cta-hot':'ck-cta'} accessibilityRole="button" accessibilityLabel="开始处理优先任务" onPress={()=>needs[0]?onOpen(needs[0]):onShow({bucket:'review'})} style={{backgroundColor:C.cyan,borderRadius:3,paddingHorizontal:20,paddingVertical:13,flexDirection:'row',gap:8,alignItems:'center'}}><Text style={{color:'#04121F',fontWeight:'800',fontSize:12,letterSpacing:1}}>{needs.length?'处理优先任务':'查看待验收成果'}</Text>{web?<span className="ck-chev" aria-hidden="true" style={{color:'#04121F',fontWeight:800,fontSize:13,letterSpacing:-2}}><i>›</i><i>›</i><i>›</i></span>:<Text style={{color:'#04121F'}}>↗</Text>}</Pressable></div>:<Pressable testID={needs.length?'ck-cta-hot':'ck-cta'} accessibilityRole="button" accessibilityLabel="开始处理优先任务" onPress={()=>needs[0]?onOpen(needs[0]):onShow({bucket:'review'})} style={{backgroundColor:C.cyan,borderRadius:3,paddingHorizontal:20,paddingVertical:13,flexDirection:'row',gap:8,alignItems:'center'}}><Text style={{color:'#04121F',fontWeight:'800',fontSize:12,letterSpacing:1}}>{needs.length?'处理优先任务':'查看待验收成果'}</Text>{web?<span className="ck-chev" aria-hidden="true" style={{color:'#04121F',fontWeight:800,fontSize:13,letterSpacing:-2}}><i>›</i><i>›</i><i>›</i></span>:<Text style={{color:'#04121F'}}>↗</Text>}</Pressable>}
       <Text style={{color:C.muted,fontSize:11}}>{groups.size} 个项目 · {online}/{hosts.length} 台在线</Text>
      </View>
     </View>
@@ -373,7 +375,7 @@ export function Cockpit({tasks,hosts,now,onOpen,onShow,liveTokens,effects,onTogg
     <View style={{gap:6}}>
      <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><Text style={[{color:C.cyan,fontSize:10,letterSpacing:3},mono]}>DEVICE LINKS</Text><Text style={[{color:C.muted,fontSize:10},mono]}>{online}/{hosts.length} 在线</Text></View>
      {hosts.length?hosts.map(h=>{const list=open.filter(t=>t.hostId===h.id||(!t.hostId&&hosts.length===1)),n=list.filter(t=>groupOf(t.bucket)==='needs').length,on=h.status==='online';return <Pressable key={h.id} testID="ck-host" accessibilityRole="button" accessibilityLabel={`设计预览设备：${h.label}`} onPress={()=>onShow({host:h.id})} style={{borderBottomWidth:1,borderBottomColor:C.line,paddingVertical:9,gap:6}}>
-      <View style={{flexDirection:'row',gap:9,alignItems:'center'}}>{web?<><div className={on?'ck-link':'ck-link off'} aria-hidden="true" style={{flex:'0 0 26px'}}/><span className={on?'ck-ping':'ck-ping off'} aria-hidden="true"/></>:<View style={{width:8,height:8,borderRadius:4,backgroundColor:on?C.teal:C.dim}}/>}<Text numberOfLines={1} style={{flex:1,color:C.ink,fontWeight:'600',fontSize:13}}>{h.label}</Text><Text style={{color:on?C.teal:C.muted,fontSize:10}}>{hostState[h.status]}</Text></View>
+      <View style={{flexDirection:'row',gap:9,alignItems:'center'}}>{web?<><div className={on?'ck-link':'ck-link off'} aria-hidden="true" style={{flex:'0 0 26px'}}><i/></div><span className={on?'ck-ping':'ck-ping off'} aria-hidden="true"/></>:<View style={{width:8,height:8,borderRadius:4,backgroundColor:on?C.teal:C.dim}}/>}<Text numberOfLines={1} style={{flex:1,color:C.ink,fontWeight:'600',fontSize:13}}>{h.label}</Text><Text style={{color:on?C.teal:C.muted,fontSize:10}}>{hostState[h.status]}</Text></View>
       <Text style={{color:C.muted,fontSize:11}}>{list.length} 项未验收 · <Text style={{color:n?stateColors[0]:C.muted}}>{n} 项需要你</Text></Text>
       {!!h.error&&<Text style={{color:C.muted,fontSize:10}}>{h.error}</Text>}
      </Pressable>;}):<Text style={{color:C.muted,fontSize:12}}>没有设备状态数据</Text>}
