@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {hostSchema} from './host';
 export const buckets = ['decision','action','blocked','review','running','unknown','accepted'] as const;
 export type Bucket = typeof buckets[number];
-export const labels: Record<Bucket,string> = { decision:'需要你决定', action:'需要你操作', blocked:'执行异常 / 受阻', review:'等你验收', running:'正在推进', unknown:'待梳理', accepted:'已验收' };
+export const labels: Record<Bucket,string> = { decision:'待你决定', action:'待你操作', blocked:'未完成', review:'已交付 / 待核查', running:'正在推进', unknown:'待梳理', accepted:'已验收' };
 export const stageKeys = ['implementation','deployment','effect'] as const;
 export const stageLabels = { implementation:'实施', deployment:'上线 / 交付', effect:'效果' };
 export const stageSchema = z.object({status:z.enum(['unknown','verified','na']), evidence:z.string().max(4000)});
@@ -26,8 +26,8 @@ export function footer(text:string): {tag:string;summary:string;card:string[]} |
     if (/^\s*(```|~~~)/.test(line)) {fenced=!fenced;collecting=false;continue;}
     if(fenced) continue;
     const clean=line.trim().replace(/^\*\*|\*\*$/g,'');
-    const match=clean.match(/^【(需要你决定|需要你操作|进行中|受阻|调研报告|已完成)】\s*(.*)$/);
-    if(match){result={tag:match[1],summary:match[2],card:[]};collecting=true;continue;}
+    const match=clean.match(/^【(需要你决定|需要你操作|进行中|受阻|调研报告|已完成|待你决定|待你操作|未完成|已交付)】\s*(.*)$/);
+    if(match){const aliases:Record<string,string>={'待你决定':'需要你决定','待你操作':'需要你操作','未完成':'受阻','已交付':'已完成'};result={tag:aliases[match[1]]??match[1],summary:match[2],card:[]};collecting=true;continue;}
     if(!collecting||!result) continue;
     if(!clean||/^(#|>|---)/.test(clean)||result.card.length>=6){collecting=false;continue;}
     result.card.push(clean.replace(/^([-*+]|\d+[.)])\s+/,'').slice(0,300));
@@ -41,7 +41,7 @@ export function classify(input:{status:string;permission:boolean;error:boolean;b
   const f=footer(input.reply);
   if(f?.tag==='需要你决定') return {bucket:'decision',reason:'最新回复明确请求你决定'};
   if(f?.tag==='需要你操作') return {bucket:'action',reason:'最新回复明确请求你操作'};
-  if(f?.tag==='受阻') return {bucket:'blocked',reason:'最新回复报告受阻'};
+  if(f?.tag==='受阻') return {bucket:'blocked',reason:'最新回复报告任务尚未完成'};
   if(input.accepted) return {bucket:'accepted',reason:'你已验收这一版本；不代表其他轮次已完成'};
   if(f?.tag==='已完成'||f?.tag==='调研报告') return {bucket:'review',reason:'Agent 自述已交付，等待你核查证据'};
   if(f?.tag==='进行中') return {bucket:'unknown',reason:'回复称仍在进行，但宿主未报告运行；需要核对'};

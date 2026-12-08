@@ -6,7 +6,7 @@ const out='artifacts/reply',base='http://127.0.0.1:5193';await mkdir(out,{recurs
 // Replies live in the task detail: open the first task when the list is showing, then the reply entry.
 const openReply=async()=>{const card=page.getByRole('button',{name:/^查看任务：/}).first();if(await card.count())await card.click();await page.getByRole('button',{name:/^(在此决定 \/ 回复|选择推荐方案)$/}).first().click();};
 try{
- await page.goto(base);await expect(page.getByText('交互预览 · 演示数据，与真实会话及验收记录隔离')).toBeVisible();await page.evaluate(()=>localStorage.removeItem('workbench-context-preview'));await page.reload();await page.setViewportSize({width:1000,height:1300});
+ await page.goto(base);await expect(page.getByText('交互预览 · 演示数据，与真实会话及验收记录隔离')).toBeVisible();await page.evaluate(()=>localStorage.clear());await page.reload();await page.setViewportSize({width:1000,height:1300});
  await openReply();await page.getByRole('button',{name:/^选择推荐：B/}).click();await expect(page.getByLabel('决定回复内容')).toHaveValue(/B：继续用演示数据/);if(await page.evaluate(()=>window.__replySends?.length??0))throw Error('selection sent message');checks.push('选择仅生成草稿，不发送');
  await page.getByLabel('决定回复内容').fill('选择 B，先继续预览。');await b('模拟发送此决定').click();await expect(page.getByText('演示回复已记录，未发送真实消息。')).toBeVisible();if(await page.evaluate(()=>window.__replySends.length)!==1)throw Error('send count');checks.push('可编辑草稿，确认一次发送一次');
  await b('收起回复区域').click();await openReply();await expect(page.getByText('演示回复已记录，未发送真实消息。')).toBeVisible();await expect(b('模拟发送此决定')).toHaveCount(0);checks.push('收起再打开保留发送状态');

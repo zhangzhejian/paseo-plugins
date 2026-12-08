@@ -5,15 +5,17 @@ import {useWorkViews,ArrangementControls,Chip,FilterPanel,SavedViews,ViewNotices
 import {scopeTasks,visibleTasks,groupOf,defaultFilter,deferred,type ViewFilter} from '../shared/views';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
-import {Dashboard} from './dashboard';
-import {CommandCenter,type LiveTokenSource} from './command-center';
+import {FusionHome,type LiveTokenSource} from './overview';
+import {HostFilter,SearchFilter,SyncControl,SyncPanel,ViewTabs} from './top-bar';
 import {MotionProvider,StatusMotion,ActivityTrack,ChangeFlash,CountMotion} from './motion';
 import {taskKey} from '../shared/fleet';
 import {artifactLinks,buckets,labels,stageKeys,stageLabels,type Annotation,type Board,type Bucket,type Task} from '../shared/model';
 export type Palette={bg:string;panel:string;ink:string;muted:string;line:string;accent:string;onAccent:string;tint:string};
 export const light:Palette={bg:'#F6F7FB',panel:'#FFFFFF',ink:'#22253D',muted:'#73788D',line:'#E8EAF2',accent:'#6155D9',onAccent:'#FFFFFF',tint:'#F0EEFC'};
 export const dark:Palette={bg:'#13151F',panel:'#1C1F2D',ink:'#ECECF5',muted:'#A1A5BD',line:'#303447',accent:'#B5AAFF',onAccent:'#211B37',tint:'#302B49'};
-export type BoardProps={liveTokens?:LiveTokenSource;replyApi?:ReplyApi;preferences?:PreferenceApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;save:(task:Task,annotation:Annotation)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error'};
+export type BoardProps={liveTokens?:LiveTokenSource;replyApi?:ReplyApi;preferences?:PreferenceApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;save:(task:Task,annotation:Annotation)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
+  /** First view on open; the plugin always starts on the home page (the preview harness may start elsewhere). */
+  initialLayout?:Layout};
 const tones:Record<Bucket,{color:string;light:string;dark:string;bright:string;icon:string}>={
  decision:{color:'#A65300',light:'#FFF0D6',dark:'#493318',bright:'#FFC76A',icon:'!'},
  action:{color:'#7637BF',light:'#F1E6FF',dark:'#39274D',bright:'#D4ADFF',icon:'↗'},
@@ -94,7 +96,7 @@ function Detail({task,latest,p,onSave,onClose,openAgent,openLink,onDirty,preview
     </View>}
   </View>;
 }
-type Layout='list'|'dashboard'|'command';
+export type Layout='home'|'list';
 export function BoardView(props:BoardProps){return <MotionProvider enabled={props.syncState!=='paused'}><BoardContent {...props}/></MotionProvider>;}
 function BoardContent(props:BoardProps){
   const {board,loading,error,palette:p,refresh,save,openAgent,openLink}=props;
@@ -107,8 +109,8 @@ function BoardContent(props:BoardProps){
   const updateFilter=(change:Partial<ViewFilter>)=>work.setFilter(f=>({...f,...change}));
   const setHostFilter=(host:string)=>updateFilter({host}),setFilter=(bucket:Bucket|'all')=>updateFilter({bucket}),setQuery=(query:string)=>updateFilter({query});
   const [selected,setSelected]=useState<Task|null>(null),[filtersOpen,setFiltersOpen]=useState(false);
-  const [layout,setLayoutState]=useState<Layout>(()=>{try{const saved=globalThis.localStorage?.getItem('workbench-layout');return saved==='dashboard'||saved==='command'?saved:'list';}catch{return 'list';}});
-  const setLayout=(next:Layout)=>{setLayoutState(next);try{globalThis.localStorage?.setItem('workbench-layout',next);}catch{/* layout choice is optional */}};
+  // The fusion command deck is the home page: every visit starts there; other views are a tab away.
+  const [layout,setLayout]=useState<Layout>(props.initialLayout??'home');
   const {width}=useWindowDimensions(),wide=width>=1100;
   const openRequest=useRef(0),wideRef=useRef(wide);wideRef.current=wide;
   const hostOptions=board?.hosts??[];
@@ -147,16 +149,16 @@ function BoardContent(props:BoardProps){
   };
   const modeItem=([mode,text]:readonly [ViewFilter['mode'],string])=>{const active=work.filter.mode===mode,onPress=()=>{updateFilter({mode,bucket:'all'});setLayout('list');};
     return wide?<Pressable key={mode} accessibilityRole="button" accessibilityLabel={text} accessibilityState={{selected:active}} onPress={onPress} style={({pressed})=>({paddingHorizontal:10,paddingVertical:8,borderRadius:8,backgroundColor:active?p.tint:pressed?p.bg:'transparent'})}><Text style={{color:active?p.accent:p.ink,fontSize:13,fontWeight:active?'700':'500'}}>{text}</Text></Pressable>:<Chip key={mode} text={text} p={p} active={active} onPress={onPress}/>;};
-  const dashboard=layout!=='list',Overview=layout==='command'?CommandCenter:Dashboard;
+  const dashboard=layout==='home';
   const modes=viewModes.filter(([mode])=>mode!=='needs'||work.filter.mode==='needs');
   const sectionLabel=(text:string)=><Text style={{fontSize:11,color:p.muted,fontWeight:'600',paddingHorizontal:10,paddingTop:14,paddingBottom:4}}>{text}</Text>;
   const sync=props.syncState??(props.preview?'live':'connecting');
-  const syncLabels={live:'实时更新已连接',connecting:'正在连接实时更新',fallback:'连接中断 · 5 秒自动刷新',paused:'后台暂停同步',error:'同步失败 · 正在重试'};
-  const syncTone=tone(sync==='live'?'accepted':sync==='error'?'blocked':'decision',p);
+  const signals={ok:tone('accepted',p).color,warn:tone('decision',p).color,bad:tone('blocked',p).color};
+  const layouts=[['home','首页'],['list','列表']] as const;
   const projectName=(path:string)=>path.split('/').filter(Boolean).at(-1)||path;
   const notices=[...(board?.warning?[{text:board.warning,tone:tone('decision',p).color}]:[]),...hostOptions.filter(h=>h.status!=='online').map(host=>({text:`${host.label}：${host.error||'正在读取此主机'}${host.updatedAt?` · 最后成功同步 ${new Date(host.updatedAt).toLocaleTimeString()}，列表中为旧数据`:''}`,tone:tone(['loading','cached'].includes(host.status)?'unknown':'blocked',p).color})),...(board?.tasks.some(t=>t.workspaceMetadataMissing)?[{text:'部分工作区信息未读取成功，项目与标签筛选可能不完整；恢复读取后自动补齐。',tone:p.muted}]:[])];
   const custom=JSON.stringify({...work.filter,query:''})!==JSON.stringify(defaultFilter());
-  const scopeNote=[work.filter.project&&`项目：${projectName(work.filter.project)}`,work.filter.label&&`标签：${work.filter.label}`,work.filter.sort!=='priority'&&(work.filter.sort==='recent'?'最近更新优先':'最早更新优先'),work.filter.group!=='none'&&(work.filter.group==='project'?'按项目分组':'按状态分组')].filter(Boolean).join(' · ');
+  const scopeParts=[work.filter.project&&`项目：${projectName(work.filter.project)}`,work.filter.label&&`标签：${work.filter.label}`,work.filter.sort!=='priority'&&(work.filter.sort==='recent'?'最近更新优先':'最早更新优先'),work.filter.group!=='none'&&(work.filter.group==='project'?'按项目分组':'按状态分组')].filter(Boolean),scopeNote=scopeParts.join(' · '),activeConditions=scopeParts.length;
   const card=(t:Task,index:number)=>{const c=tone(t.bucket,p),a=work.prefs.arrangements[taskKey(t)],active=!!selected&&taskKey(selected)===taskKey(t),pick=['decision','action','blocked'].includes(t.bucket)?t.card?.find(line=>/推荐/.test(line)):undefined;
     return <View key={taskKey(t)} style={{gap:8}}>{work.filter.group!=='none'&&(index===0||groupOf(t,work.filter)!==groupOf(tasks[index-1],work.filter))&&<Text style={{color:p.muted,fontSize:12,fontWeight:'700',paddingTop:index?10:0,paddingHorizontal:2}}>{work.filter.group==='status'?labels[t.bucket]:projectName(groupOf(t,work.filter))}</Text>}
      <Pressable accessibilityRole="button" accessibilityLabel={`查看任务：${t.title}`} accessibilityState={{selected:active}} onPress={()=>void select(t)} style={({pressed})=>({backgroundColor:active?p.tint:pressed?p.bg:p.panel,borderWidth:1,borderColor:active?p.accent:p.line,borderLeftWidth:3,borderLeftColor:c.color,borderRadius:10,overflow:'hidden',paddingVertical:10,paddingHorizontal:13,gap:5,opacity:t.stale?.75:1})}>
@@ -174,29 +176,29 @@ function BoardContent(props:BoardProps){
       {sectionLabel('状态')}{nav('all')}{buckets.map(nav)}
     </ScrollView>}
     <ScrollView style={{flex:1,minWidth:0}} contentContainerStyle={{padding:wide?24:14,gap:14,width:'100%',maxWidth:wide?(dashboard?1280:760):undefined,alignSelf:'center'}} keyboardShouldPersistTaps="handled">
-      <View style={{flexDirection:'row',alignItems:'center',gap:10,flexWrap:'wrap'}}>
-        <View style={{flexDirection:'row',alignItems:'baseline',gap:8,flexGrow:1}}><Text accessibilityRole="header" style={{color:p.ink,fontSize:22,fontWeight:'700'}}>{layout==='command'?'指挥中心':dashboard?'仪表盘':viewTitle}{dashboard||filter==='all'?'':` · ${labels[filter]}`}</Text>{!dashboard&&<Text style={{color:p.muted,fontSize:13,fontVariant:['tabular-nums']}}>{tasks.length}</Text>}</View>
-        <View accessibilityRole="tablist" style={{flexDirection:'row',padding:2,borderRadius:8,borderWidth:1,borderColor:p.line,backgroundColor:p.panel}}>{([['list','列表'],['dashboard','仪表盘'],['command','指挥中心']] as const).map(([key,text])=><Pressable key={key} accessibilityRole="tab" accessibilityLabel={`${text}视图`} accessibilityState={{selected:layout===key}} onPress={()=>setLayout(key)} style={{paddingHorizontal:12,paddingVertical:5,borderRadius:6,backgroundColor:layout===key?p.tint:'transparent'}}><Text style={{color:layout===key?p.accent:p.muted,fontSize:12,fontWeight:layout===key?'700':'500'}}>{text}</Text></Pressable>)}</View>
-        <Pressable accessibilityRole="button" accessibilityLabel="同步状态与提示" accessibilityState={{expanded:statusOpen}} disabled={!notices.length} onPress={()=>setStatusOpen(v=>!v)} style={{flexDirection:'row',gap:6,alignItems:'center',backgroundColor:syncTone.bg,paddingHorizontal:9,paddingVertical:6,borderRadius:7,flexShrink:1}}><StatusMotion bucket={loading?'running':sync==='live'?'accepted':sync==='error'?'blocked':'unknown'} color={syncTone.color} size={13}/><Text accessibilityLiveRegion="polite" numberOfLines={1} style={{color:syncTone.color,fontSize:11,fontWeight:'600',flexShrink:1}}>{props.preview?'演示预览':hostOptions.length>1&&hostOptions.some(h=>h.status!=='online')?`已同步 ${hostOptions.filter(h=>h.status==='online').length}/${hostOptions.length} 台`:syncLabels[sync]}{board?.fetchedAt?` · ${new Date(board.fetchedAt).toLocaleTimeString()}`:''}{notices.length?` · ${notices.length} 条提示 ${statusOpen?'▴':'▾'}`:''}</Text></Pressable>
-        <Button label={loading?'正在同步…':'刷新任务'} text={loading?'同步中…':'↻ 刷新'} onPress={refresh} p={p} small/>
+      {/* Row 1: where you are (view tabs) and whether the data is current (sync + refresh). */}
+      <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
+        <ViewTabs items={layouts} value={layout} onChange={setLayout} p={p}/>
+        <SyncControl hosts={hostOptions} sync={sync} loading={loading} preview={props.preview} fetchedAt={board?.fetchedAt} notices={notices} open={statusOpen} onToggle={()=>setStatusOpen(v=>!v)} onRefresh={refresh} p={p} s={signals}/>
       </View>
+      {dashboard&&<Text accessibilityRole="header" style={{position:'absolute',width:1,height:1,overflow:'hidden',opacity:0}}>首页</Text>}
       {props.preview&&<Text style={{color:p.muted,fontSize:11}}>交互预览 · 演示数据，与真实会话及验收记录隔离</Text>}
       {!!error&&<Notice kind="blocked" p={p} alert>同步失败：{error}。{board?'下方保留上次数据，请刷新后再操作。':'请重试。'}</Notice>}
       {!!detailError&&<Notice kind="blocked" p={p} alert>详情读取失败：{detailError}</Notice>}
-      {statusOpen&&!!notices.length&&<View style={{gap:6,padding:12,borderRadius:8,backgroundColor:p.panel,borderWidth:1,borderColor:p.line}}>{notices.map((n,i)=><Text key={i} style={{fontSize:12,lineHeight:19,color:n.tone}}>{n.text}</Text>)}</View>}
-      {(hostOptions.length>1||hostOptions.some(h=>h.status!=='online'))&&<View style={{gap:8}}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}><Chip text={`全部主机 ${hostOptions.length}`} p={p} active={hostFilter==='all'} onPress={()=>setHostFilter('all')}/>{hostOptions.map(host=><Chip key={host.id} text={`${host.label} · ${({online:'在线',offline:'离线',connecting:'连接中',loading:'读取中',cached:'缓存更新中',error:'读取失败'})[host.status]}`} p={p} active={hostFilter===host.id} onPress={()=>setHostFilter(host.id)}/>)}</ScrollView></View>}
+      {statusOpen&&<SyncPanel hosts={hostOptions} sync={sync} notices={notices} onRefresh={refresh} loading={loading} p={p} s={signals}/>}
+      {/* Row 2: the scope every view shares — devices, search and combined filters. */}
+      <View style={{flexDirection:'row',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        {(hostOptions.length>1||hostOptions.some(h=>h.status!=='online'))&&<HostFilter hosts={hostOptions} value={hostFilter} onChange={setHostFilter} p={p} s={signals}/>}
+        <SearchFilter query={query} onQuery={setQuery} filtersOpen={filtersOpen} onToggleFilters={()=>setFiltersOpen(v=>!v)} active={activeConditions} canReset={!filtersOpen&&(custom||!!query)} onReset={()=>work.setFilter(defaultFilter())} p={p}/>
+      </View>
       {!wide&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{modes.map(modeItem)}<SavedViews work={work} p={p}/></ScrollView>}
       {!wide&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{nav('all')}{buckets.map(nav)}</ScrollView>}
-      <View style={{flexDirection:'row',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-        <View style={{flexGrow:1,flexBasis:160,minWidth:0,flexDirection:'row',alignItems:'center',backgroundColor:p.panel,borderColor:p.line,borderWidth:1,borderRadius:8,paddingLeft:11}}><Text style={{color:p.muted,fontSize:16}}>⌕</Text><TextInput accessibilityLabel="搜索任务" value={query} onChangeText={setQuery} placeholder="搜索任务或项目" placeholderTextColor={p.muted} style={{flex:1,minWidth:0,color:p.ink,paddingVertical:9,paddingHorizontal:9,fontSize:13}}/></View>
-        <Chip text={filtersOpen?'收起组合筛选':'组合筛选与保存视图'} active={filtersOpen||!!scopeNote} p={p} onPress={()=>setFiltersOpen(v=>!v)}/>
-        {!filtersOpen&&(custom||!!query)&&<Chip text="重置全部筛选" p={p} onPress={()=>work.setFilter(defaultFilter())}/>}
-      </View>
       {!filtersOpen&&!!scopeNote&&<Text style={{color:p.muted,fontSize:12}}>当前范围：{scopeNote}</Text>}
       {filtersOpen&&<FilterPanel work={work} board={board} p={p}/>}
       <ViewNotices work={work} p={p}/>
       {opening&&<Text style={{color:p.muted,fontSize:12}}>正在读取任务详情…</Text>}
-      {dashboard?<Overview liveTokens={props.liveTokens} tasks={all} hosts={hostOptions} p={p} now={now} onOpen={t=>{setLayout('list');void select(t);}} onShow={scope=>{work.setFilter(f=>({...f,bucket:scope.bucket??'all',...(scope.needs?{mode:'needs' as const}:{}),...(scope.host?{host:scope.host}:{}),...(scope.project?{project:scope.project}:{})}));setLayout('list');}}/>:<View style={{gap:8}}>
+      {dashboard?<FusionHome liveTokens={props.liveTokens} tasks={all} hosts={hostOptions} p={p} now={now} onOpen={t=>{setLayout('list');void select(t);}} onShow={scope=>{work.setFilter(f=>({...f,bucket:scope.bucket??'all',...(scope.needs?{mode:'needs' as const}:{}),...(scope.host?{host:scope.host}:{}),...(scope.project?{project:scope.project}:{})}));setLayout('list');}}/>:<View style={{gap:8}}>
+        <View style={{flexDirection:'row',alignItems:'baseline',gap:8}}><Text accessibilityRole="header" style={{color:p.ink,fontSize:20,fontWeight:'700'}}>{viewTitle}{filter==='all'?'':` · ${labels[filter]}`}</Text><Text style={{color:p.muted,fontSize:13,fontVariant:['tabular-nums']}}>{tasks.length}</Text></View>
         {!tasks.length&&<View style={{paddingVertical:40,paddingHorizontal:20,gap:8,alignItems:'center',borderWidth:1,borderColor:p.line,borderStyle:'dashed',borderRadius:10}}><Text style={{color:p.ink,fontSize:15,fontWeight:'600'}}>{loading?'正在读取会话…':query?'没有匹配的任务':'这里暂时没有任务'}</Text><Text style={{color:p.muted,fontSize:12}}>{query||custom?'调整搜索或重置筛选，查看其他工作。':'有新的会话进展时会自动出现在这里。'}</Text></View>}
         {tasks.map(card)}
       </View>}

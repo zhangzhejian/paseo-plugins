@@ -24,8 +24,8 @@ export function buildDecisionContext(input:{rows:ContextRow[];head?:ContextRow[]
  if(input.running||!latest){context.notes.push('当前没有可用的本轮最终回复；不沿用上一轮决定。');return decisionContextSchema.parse(context);}
  let followups=false;
  const lines=plainLines(latest.item.text??'').filter(line=>{if(/^#{1,6}\s*后续事项/.test(line.raw.trim())){followups=true;return false;}if(/^#{1,6}\s/.test(line.raw.trim())||/^【/.test(line.text))followups=false;return !followups;});
- const footerIndex=lines.findLastIndex(x=>/^【(?:需要你决定|需要你操作)】/.test(x.text));
- context.kind=footerIndex>=0&&lines[footerIndex].text.startsWith('【需要你操作】')?'action':'decision';
+ const footerIndex=lines.findLastIndex(x=>/^【(?:需要你决定|需要你操作|待你决定|待你操作)】/.test(x.text));
+ context.kind=footerIndex>=0&&/^【(?:需要你操作|待你操作)】/.test(lines[footerIndex].text)?'action':'decision';
  const footerLines=footerIndex>=0?lines.slice(footerIndex+1).filter(x=>!/^#{1,6}\s/.test(x.raw.trim())):[];
 
  const isChoice=(text:string)=>/^(?:[A-DＡ-Ｄ](?:[.、：:）)]|[（(]|\s)|选项|方案|推荐|建议|如果|假如|不回复)/.test(text);
@@ -33,7 +33,7 @@ export function buildDecisionContext(input:{rows:ContextRow[];head?:ContextRow[]
  const field=(pattern:RegExp)=>{const index=lines.findLastIndex(x=>pattern.test(x.text));if(index<0)return null;const line=lines[index],text=line.text.replace(pattern,'').trim();if(text)return evidence(latest,text,line.raw);const next=lines[index+1];if(!next||/^#{1,6}\s/.test(next.raw)||/^[^：:]{1,18}[：:]/.test(next.text))return null;return evidence(latest,next.text,`${line.raw}\n${next.raw}`);};
  context.progress=field(/^(?:当前进展|现在做到哪里|已完成的工作|实际进展|进展)[：:]?\s*/)||(()=>{const line=lines.findLast((x,i)=>(footerIndex<0||i<=footerIndex)&&!isChoice(x.text)&&!/(?:如果|假如|若|将会|之后会)/.test(x.text)&&/(?:已(?:完成|实现|验证|交付|上线|部署|更新|提交|修复|入库|删|替换|补)|检查.*通过|测试通过|尚未上线|本地开发完成|本地验证)/.test(x.text));return line?evidence(latest,line.text,line.raw):null;})();
  context.why=field(/^(?:为何现在需要决定|为什么现在需要决定|需要决定的原因|决策背景|为什么需要你|背景与原因)[：:]?\s*/)||get(/^(?!【).*(?:下一步涉及|接下来需要|需要你的?授权|(?:因此|所以).*?(?:决定|确认|授权))/);
- context.question=field(/^(?:需要你决定|需要决定|当前决定|决策问题|需要你操作|需要操作)[：:]\s*/)||get(/^【(?:需要你决定|需要你操作)】/);
+ context.question=field(/^(?:需要你决定|需要决定|当前决定|决策问题|需要你操作|需要操作)[：:]\s*/)||get(/^【(?:需要你决定|需要你操作|待你决定|待你操作)】/);
  const explicit=lines.filter(x=>/^(?:[A-DＡ-Ｄ](?:[.、：:）)]|[（(]|\s)|选项\s*[A-D一二三四1-4]|方案[一二三四1-4])/.test(x.text));
  const footerChoices=footerLines.filter(x=>/^\s*(?:[-*+]\s|\d+[.)、]\s)/.test(x.raw)&&!/不回复|不回应|沉默/.test(x.text));
  if(context.kind==='action')context.steps=footerChoices.slice(0,4).map(x=>evidence(latest,x.text,x.raw));

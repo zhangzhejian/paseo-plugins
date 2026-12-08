@@ -9,6 +9,8 @@ try{
  await page.setViewportSize({width:1440,height:1000});
  await page.goto((process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5187')+'/?fleet');
  await expect(page.getByText('多主机集成预览 · 三台模拟主机，复用正式 Screen 与 RemoteReader')).toBeVisible();
+ // 正式 Screen 打开即为融合版首页；本检查验证列表聚合
+ await expect(page.getByRole('heading',{name:'首页',exact:true})).toBeVisible();await page.getByRole('tab',{name:'列表视图',exact:true}).click();checks.push('正式 Screen 打开即进入首页');
  await expect(page.getByRole('button',{name:'查看任务：本机任务',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'开发服务器 · 读取中',exact:true})).toBeVisible();checks.push('慢主机不阻塞本机');
  await expect(page.getByRole('button',{name:/查看任务：/})).toHaveCount(3);checks.push('三个主机同 ID 任务完整聚合');

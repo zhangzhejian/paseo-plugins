@@ -3,7 +3,7 @@ import type {PluginPopoverProps,PluginSidebarItemProps} from '@getpaseo/plugin/c
 import {SidebarRow} from '@getpaseo/plugin/client/ui';
 import {combineCost,combineLive,costNote,streamName,usd} from '../shared/tokens';
 import {useTokens,type DeviceTokens} from './use-tokens';
-import {fmt} from './command-center';
+import {fmt} from './overview';
 
 type Theme=PluginSidebarItemProps['theme'];
 const state:Record<DeviceTokens['status'],string>={ready:'实时',loading:'连接中',offline:'离线',missing:'未接入',error:'读取失败'};
