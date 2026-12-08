@@ -3,7 +3,8 @@ import {defineSettings} from '@getpaseo/plugin';
 import {mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {z} from 'zod';
-import {HANDOFF_CONVENTION,handoffSchema,parseHandoff,type Handoff} from '../shared/handoff';
+import {HANDOFF_CONVENTION,WRAPUP_PROMPT,canArchiveAfter,handoffSchema,parseHandoff,type Handoff} from '../shared/handoff';
+import type {PaseoApi} from '@getpaseo/client';
 import {HandoffStore} from './handoff-store';
 import {findBinary,runFork,type ForkTarget} from './fork-card';
 
@@ -30,13 +31,13 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  const readSettings=(s:Awaited<ReturnType<typeof settings.read>>)=>{current=s.status==='ready'?{...DEFAULTS,...(s.values as Partial<Settings>)}:DEFAULTS;};
  void settings.read().then(readSettings).catch(()=>{});
  const stopSettings=settings.subscribe(readSettings);
- const injected=new Set<string>(),pending=new Map<string,Handoff>(),forking=new Set<string>();
+ const injected=new Set<string>(),pending=new Map<string,Handoff>(),forking=new Set<string>(),wrapping=new Set<string>();
 
  const tool=defineAgentTool({name:'handoff',title:'提交交接卡',description:'每一轮结束前调用一次，提交给用户看的结构化交接卡。校验不通过会返回修改说明，改好后重新调用。',input:handoffSchema,
   execute(input,{agent}){
    const result=parseHandoff(input);
    if(!result.ok)return {isError:true,text:`交接卡没有通过校验，请按下面的说明修改后重新调用 handoff：\n- ${result.problems.join('\n- ')}`};
-   pending.set(agent.id,result.card);
+   pending.set(agent.id,result.card);injected.add(agent.id);
    writeFileSync(marker(agent.id),new Date().toISOString(),{mode:0o600});
    return {text:'交接卡已记录。'};
   }});
@@ -50,15 +51,20 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  });
 
  const offBefore=server.addHook('agent.turn.before',async({agent})=>{
-  if(!injected.has(agent.id))return;
   pending.delete(agent.id);rmSync(marker(agent.id),{force:true});
  });
 
  const offAfter=server.addHook('agent.turn.after',async({agent,turnId,outcome},{paseo})=>{
-  if(!injected.has(agent.id)||agent.background)return;
-  const at=new Date().toISOString(),card=pending.get(agent.id);pending.delete(agent.id);
-  if(card){await store.add({agentId:agent.id,turnId,at,source:'tool',provider:agent.provider,card});onChange();return;}
-  if(outcome.kind!=='completed')return;
+  const wrap=wrapping.delete(agent.id);
+  if(agent.background||!injected.has(agent.id)&&!pending.has(agent.id)&&!wrap)return;
+  const at=new Date().toISOString();let card=pending.get(agent.id);pending.delete(agent.id);
+  if(card){await store.add({agentId:agent.id,turnId,at,source:'tool',provider:agent.provider,card});onChange();}
+  else if(outcome.kind==='completed')card=await forkCard(paseo,agent,turnId,at);
+  // 收尾归档: archive only when the wrap-up turn finished and the card leaves nothing for the user.
+  if(wrap&&outcome.kind==='completed'&&card&&canArchiveAfter(card)){try{await paseo.agents.ref(agent.id).archive();onChange();}catch{}}
+ });
+
+ async function forkCard(paseo:PaseoApi,agent:{id:string;provider:string;cwd:string},turnId:string|null,at:string):Promise<Handoff|undefined>{
   if(!current.fork||forking.has(agent.id)){await store.miss(at);return;}
   forking.add(agent.id);
   try{
@@ -68,11 +74,23 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
    const sessionId=snapshot.persistence?.sessionId??snapshot.runtimeInfo?.sessionId;
    const target:ForkTarget|null=sessionId?{provider:agent.provider,sessionId,model:snapshot.model??null,cwd:agent.cwd}:null;
    const parsed=target?parseHandoff(await runFork(target,bins)):null;
-   if(parsed?.ok){await store.add({agentId:agent.id,turnId,at,source:'fork',provider:agent.provider,card:parsed.card});onChange();}
-   else await store.miss(at);
+   if(parsed?.ok){await store.add({agentId:agent.id,turnId,at,source:'fork',provider:agent.provider,card:parsed.card});onChange();return parsed.card;}
+   await store.miss(at);
   }catch{await store.miss(at).catch(()=>{});}
   finally{forking.delete(agent.id);}
- });
+ }
 
- return {store,close:()=>{offOpen();offBefore();offAfter();stopSettings();}};
+ /** 收尾归档: ask an idle session to release what it started; the turn-after hook archives it if nothing is left for the user. */
+ async function wrapup(paseo:PaseoApi,agentId:string){
+  const ref=paseo.agents.ref(agentId),snapshot=await ref.refresh();
+  if(!snapshot)throw Error('会话已不可用');
+  const a=snapshot.agent;
+  if(a.archivedAt)throw Error('会话已归档');
+  if(a.status!=='idle')throw Error('会话正在运行，等它停下再收尾归档');
+  wrapping.add(agentId);
+  try{await ref.send(WRAPUP_PROMPT);}catch(e){wrapping.delete(agentId);throw e;}
+  return {ok:true as const};
+ }
+
+ return {store,wrapup,close:()=>{offOpen();offBefore();offAfter();stopSettings();}};
 }

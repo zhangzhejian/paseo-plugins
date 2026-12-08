@@ -28,7 +28,7 @@ export function applyHandoffs(tasks:Task[],cards:Record<string,HandoffEntry|unde
 }
 
 export type QueueGroup='decide'|'act'|'blocked'|'overdue'|'release';
-export const queueLabels:Record<QueueGroup,string>={decide:'等你决定',act:'等你操作',blocked:'卡住了',overdue:'超时未汇报',release:'可以放下'};
+export const queueLabels:Record<QueueGroup,string>={decide:'等你决定',act:'等你操作',blocked:'卡住了',overdue:'超时未汇报',release:'可以收尾归档'};
 const DAY=24*3600*1000;
 
 /** Which queue group a task belongs to, or null when it does not need the user. */

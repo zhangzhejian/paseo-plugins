@@ -4,11 +4,11 @@ import {preferencesReadRpc,preferencesWriteRpc} from '../shared/rpc';
 import {sessionCache} from './session-cache';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {AppState,View} from 'react-native';
-import {useHandoffs} from './handoff-bridge';
+import {useHandoffs,wrapupOn} from './handoff-bridge';
 import {applyHandoffs} from '../shared/handoff-view';
 import {useTokens} from './use-tokens';
 import {getPaseoClient,useHosts,openExternalUrl,useRpc,useSubscription,type PluginScreenProps} from '@getpaseo/plugin/client';
-import {boardRpc,detailRpc,changesRpc,remoteReadRpc,handoffReadRpc} from '../shared/rpc';
+import {boardRpc,detailRpc,changesRpc,remoteReadRpc,handoffReadRpc,wrapupRpc} from '../shared/rpc';
 import type {Board,Task} from '../shared/model';
 import {mergeBoards,type HostView} from '../shared/fleet';
 import {BoardView,dark,light} from './board';
@@ -16,7 +16,7 @@ import {refreshQueue} from './refresh-queue';
 import {RemoteReader,bounded} from './remote-reader';
 import type {Dispatch,SetStateAction,MutableRefObject} from 'react';
 function TaskScreen(props:PluginScreenProps){
- const get=useRpc(boardRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),readHandoffs=useRpc(handoffReadRpc);
+ const get=useRpc(boardRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),readHandoffs=useRpc(handoffReadRpc),wrapupLocal=useRpc(wrapupRpc);
  const readPreferences=useRpc(preferencesReadRpc),writePreferences=useRpc(preferencesWriteRpc);
  const preferences=useMemo(()=>({read:()=>readPreferences({}),write:writePreferences}),[readPreferences,writePreferences]);
  const receiptRead=useRpc(replyReceiptReadRpc),receiptClaim=useRpc(replyReceiptClaimRpc),receiptSent=useRpc(replyReceiptSentRpc);
@@ -52,9 +52,11 @@ function TaskScreen(props:PluginScreenProps){
   detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return withCard({...task,hostId,hostLabel:host.label,stale:false});}}
   missingCards={handoffs.missing}
   release={async(list:Task[])=>{
-   // Archive one by one; a failure stops the batch and is reported, earlier ones stay archived.
-   for(const task of list){const hostId=task.hostId??props.host.id;requireHost(hostId);await getPaseoClient(hostId).agents.ref(task.id).archive();}
+   // 收尾归档: the owning host sends the wrap-up message and archives after the turn if nothing is left for the user.
+   const failed:string[]=[];
+   for(const task of list){const hostId=task.hostId??props.host.id;try{requireHost(hostId);const wrapup=hostId===props.host.id?(agentId:string)=>wrapupLocal({agentId}):wrapupOn(hostId);if(!wrapup)throw Error(`${task.hostLabel??hostId} 没装新版插件`);await wrapup(task.id);}catch(e){failed.push(`${task.title}：${e instanceof Error?e.message:String(e)}`);}}
    requests.current.forEach(request=>request());
+   if(failed.length)throw Error(failed.join('；'));
   }}
   openAgent={(id,hostId=props.host.id)=>{try{requireHost(hostId);props.navigation?.openAgent({agentId:id,serverId:hostId});}catch(e){setError(e instanceof Error?e.message:String(e));}}}
   openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></>;

@@ -7,7 +7,7 @@
 - 交互会话每轮结束前，Agent 调用注入的 `handoff` 工具提交交接卡（`shared/handoff.ts`）。Stop 钩子 `bin/handoff-gate.py` 在没交卡时拦一次；仍不交，插件分叉原会话补写（`server/fork-card.ts`）。定时任务、子 Agent、后台会话不注入。
 - 首页改为“在等你的事”队列（`client/queue.tsx`）：等你决定、等你操作、卡住了、超时未汇报、可以放下。组内等得最久的排前面。指挥舱和列表保留为可切换视图。
 - 详情优先显示交接卡（`client/handoff-card.tsx`）；没有卡或卡已过时（会话之后有新动作）时，回到按回复末尾状态行摘录。会话旁的“交接卡”面板（`addAgentPanel`）显示同一张卡。
-- “放下”= 归档会话（二次确认）。以后给它发消息会自动恢复。挂起事项暂不单独提醒。
+- “收尾归档”（二次确认）：给会话发一条收尾消息（`WRAPUP_PROMPT`），让它停掉自己启动的进程、清理临时文件，保留未提交或未合并的成果。这一轮的交接卡是 delivered 或 discussion 且没有决定和操作时，插件自动归档；否则会话留在队列里。由会话所在主机执行。挂起事项暂不单独提醒。
 - 跨主机读卡：每台主机的插件客户端登记自己的 `workbench.handoff.read`（`client/handoff-bridge.ts`）。没装新版插件的主机只用规则摘录，并在队列顶部写明。
 - 删除：三阶段验收与核查记录表单、个人安排（本次专注 / 稍后处理）、保存视图、Token 页（`client/token-board.tsx`）。Token 采集仍在运行，今日花费留在侧栏底部。服务端旧数据与 RPC 未删，旧记录不会丢。
 - 部署：每台主机更新插件后运行 `node scripts/install-gate.mjs` 登记 Stop 钩子；Codex 还要在交互界面里信任一次（启动 `codex`，选 “Review hooks”，按 t）。

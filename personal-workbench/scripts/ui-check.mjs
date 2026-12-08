@@ -10,7 +10,7 @@ try{
  // Queue home with demo handoff cards.
  await page.setViewportSize({width:1440,height:1000});await page.goto(`${base}/?cards&queue`);await page.evaluate(()=>localStorage.clear());await page.reload();
  await expect(page.getByRole('heading',{name:'在等你的事 · 5',exact:true})).toBeVisible();
- for(const group of ['等你决定 2','等你操作 1','卡住了 1','可以放下 1'])await expect(page.getByText(group,{exact:true})).toBeVisible();
+ for(const group of ['等你决定 2','等你操作 1','卡住了 1','可以收尾归档 1'])await expect(page.getByText(group,{exact:true})).toBeVisible();
  await expect(page.getByText(/怎么上线这个修复？ → 推荐 A：今晚随常规发布一起上线/)).toBeVisible();
  await page.screenshot({path:`${output}/queue.png`,fullPage:true});
  // Detail shows the card instead of the rule extract.
@@ -20,9 +20,9 @@ try{
  await expect(card.getByText(/✓ 有证据 1 项，○ 自述 1 项/)).toBeVisible();
  await card.getByRole('button',{name:/展开挂起事项 1 项、术语 1 个/}).click();await expect(card.getByText(/条件：发布完成 · 复查：2026-12-10/)).toBeVisible();
  await page.screenshot({path:`${output}/card-detail.png`,fullPage:true});
- // Releasing archives the session and removes it from the queue (two taps).
- await button('放下：课程执行记录分析').click();await button('放下：课程执行记录分析').click();
- await expect(page.getByText('可以放下 1',{exact:true})).toHaveCount(0);await expect(page.getByRole('heading',{name:'在等你的事 · 4',exact:true})).toBeVisible();
+ // 收尾归档 needs a second tap, sends the wrap-up request, then the archived session leaves the queue.
+ await button('收尾归档：课程执行记录分析').click();await expect(page.getByText('确认收尾归档',{exact:true})).toBeVisible();await button('收尾归档：课程执行记录分析').click();await expect.poll(()=>page.evaluate(()=>window.__wrapups)).toEqual(['demo-5']);
+ await expect(page.getByText('可以收尾归档 1',{exact:true})).toHaveCount(0);await expect(page.getByRole('heading',{name:'在等你的事 · 4',exact:true})).toBeVisible();
  // The list and the command deck stay one tab away.
  await page.getByRole('tab',{name:'列表视图',exact:true}).click();await expect(button('查看任务：个人工作台第一版')).toBeVisible();
  await button('待你决定 2').click();await expect(page.getByRole('button',{name:/查看任务：/})).toHaveCount(2);
@@ -44,6 +44,6 @@ try{
  for(const width of [320,768,1100]){await page.setViewportSize({width,height:900});await expect(page.getByLabel('搜索任务',{exact:true})).toBeVisible();if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw new Error(`${width}px 布局溢出`);}
  await page.goto(base);await page.getByLabel('搜索任务',{exact:true}).fill('不存在的任务');await expect(page.getByText('没有匹配的任务',{exact:true})).toBeVisible();
  if(errors.length)throw new Error(errors.join('\n'));
- const checks=['队列分组与计数','队列行显示推荐项','详情显示交接卡','证据与自述区分','挂起事项和术语展开','放下需二次确认并移出队列','列表与指挥舱可切换','无卡时规则摘录','验收与个人安排已删除','详情自动更新','390px 队列与卡片','深色队列','320/768/1100px 布局','搜索空态'];
+ const checks=['队列分组与计数','队列行显示推荐项','详情显示交接卡','证据与自述区分','挂起事项和术语展开','收尾归档需二次确认、发出收尾请求后移出队列','列表与指挥舱可切换','无卡时规则摘录','验收与个人安排已删除','详情自动更新','390px 队列与卡片','深色队列','320/768/1100px 布局','搜索空态'];
  await writeFile(`${output}/ui-check.json`,JSON.stringify({checkedAt:new Date().toISOString(),passed:true,checks,pageErrors:errors},null,2));console.log(`UI checks passed: ${checks.length} checks`);
 }finally{await page.close();await browser.close();}

@@ -1,17 +1,21 @@
 import {useEffect,useRef,useState} from 'react';
 import type {PluginClientContext} from '@getpaseo/plugin/client';
-import {handoffReadRpc} from '../shared/rpc';
+import {handoffReadRpc,wrapupRpc} from '../shared/rpc';
 import type {HandoffEntry} from '../shared/handoff';
 import {taskKey} from '../shared/fleet';
 import type {Board} from '../shared/model';
 
 type Read=(agentIds:string[])=>Promise<Record<string,HandoffEntry[]>>;
+type Wrapup=(agentId:string)=>Promise<unknown>;
+type Bridge={read:Read;wrapup:Wrapup};
 // Same pattern as the token bridge: each host's copy of the plugin registers its own host-scoped RPC.
-const key=Symbol.for('personal-workbench.handoff-readers.v1');
-function registry():Map<string,Read>{const root=globalThis as typeof globalThis&{[key]?:Map<string,Read>};return root[key]??=new Map();}
+const key=Symbol.for('personal-workbench.handoff-bridges.v2');
+function registry():Map<string,Bridge>{const root=globalThis as typeof globalThis&{[key]?:Map<string,Bridge>};return root[key]??=new Map();}
+/** 收尾归档 must run on the host that owns the session. */
+export function wrapupOn(hostId:string){return registry().get(hostId)?.wrapup;}
 export function connectHandoffReader(client:PluginClientContext){
- let closed=false,remove=()=>{};const read:Read=agentIds=>client.rpc(handoffReadRpc,{agentIds});
- void client.paseo.hosts.list().then(({self})=>{if(closed)return;registry().set(self.serverId,read);remove=()=>{if(registry().get(self.serverId)===read)registry().delete(self.serverId);};}).catch(()=>{});
+ let closed=false,remove=()=>{};const bridge:Bridge={read:agentIds=>client.rpc(handoffReadRpc,{agentIds}),wrapup:agentId=>client.rpc(wrapupRpc,{agentId})};
+ void client.paseo.hosts.list().then(({self})=>{if(closed)return;registry().set(self.serverId,bridge);remove=()=>{if(registry().get(self.serverId)===bridge)registry().delete(self.serverId);};}).catch(()=>{});
  return()=>{closed=true;remove();};
 }
 
@@ -26,7 +30,7 @@ export function useHandoffs(board:Board,local:{id:string;read:Read}){
  useEffect(()=>{
   let active=true;const work=JSON.parse(signature)[1] as Array<[string,string[]]>;
   void Promise.all(work.map(async([hostId,ids])=>{
-   const read=hostId===localRef.current.id?localRef.current.read:registry().get(hostId);
+   const read=hostId===localRef.current.id?localRef.current.read:registry().get(hostId)?.read;
    if(!read)return {hostId,ok:false,entries:{}};
    try{return {hostId,ok:true,entries:await read(ids)};}catch{return {hostId,ok:false,entries:{}};}
   })).then(results=>{

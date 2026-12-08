@@ -83,3 +83,12 @@ test('queue groups by what the user must do, longest wait first',()=>{
  assert.deepEqual(groups.find(g=>g.group==='decide')!.tasks.map(t=>t.id),['old','new']);
  assert.equal(groups.reduce((n,g)=>n+g.tasks.length,0),2);
 });
+
+import {canArchiveAfter} from '../shared/handoff';
+test('收尾归档 archives only when the card leaves nothing for the user',()=>{
+ assert.equal(canArchiveAfter(entry('delivered').card),true);
+ assert.equal(canArchiveAfter(entry('discussion').card),true);
+ assert.equal(canArchiveAfter(entry('decide').card),false);
+ assert.equal(canArchiveAfter(entry('blocked').card),false);
+ assert.equal(canArchiveAfter(entry('delivered',undefined,{actions:[{step:'登录',whyYou:'需要本人账号'}]}).card),false);
+});

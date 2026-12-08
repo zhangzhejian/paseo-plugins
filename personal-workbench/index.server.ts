@@ -12,7 +12,7 @@ import {Service} from './server/service';
 import {RemoteRecords} from './server/remote-records';
 import {LiveChanges} from './server/live';
 import {registerHandoff} from './server/handoff';
-import {handoffReadRpc,handoffCoverageRpc} from './shared/rpc';
+import {handoffReadRpc,handoffCoverageRpc,wrapupRpc} from './shared/rpc';
 export default function contribute(server:PluginServerContext){
   const configured=process.env.PASEO_HOME;
   const home=configured?.startsWith('~/')?join(homedir(),configured.slice(2)):configured&&isAbsolute(configured)?configured:join(homedir(),'.paseo');
@@ -23,6 +23,7 @@ export default function contribute(server:PluginServerContext){
   const handoff=registerHandoff(server,join(home,'plugin-data','personal-workbench'),()=>changes.publish());
   server.handle(handoffReadRpc,input=>handoff.store.read(input.agentIds));
   server.handle(handoffCoverageRpc,()=>handoff.store.coverage());
+  server.handle(wrapupRpc,(input,ctx)=>handoff.wrapup(ctx.paseo,input.agentId));
   const preferences=new PreferencesStore(join(home,'plugin-data','personal-workbench','preferences.json'));
   server.handle(preferencesReadRpc,()=>preferences.read());
   server.handle(preferencesWriteRpc,input=>preferences.write(input));
