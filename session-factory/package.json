@@ -1,0 +1,26 @@
+{
+  "name": "session-factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "vendor:three": "node scripts/vendor-three.mjs",
+    "test:live": "tsx scripts/live-read.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.18.1",
+    "@types/node": "^22.0.0",
+    "@types/react": "~19.2.0",
+    "@types/three": "0.170.0",
+    "esbuild": "^0.25.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "three": "0.170.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
