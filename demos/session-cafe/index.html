@@ -1,0 +1,1250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Session Café · 2.5D</title>
+<style>
+  :root { --ink: #2b2620; --muted: #8a7f72; --card: rgba(255, 252, 247, 0.9); --line: rgba(60, 45, 30, 0.12);
+    --run: #22c55e; --wait: #f59e0b; --cold: #94a3b8; --done: #0ea5e9; --block: #ef4444; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; color: var(--ink);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    background: radial-gradient(120% 90% at 40% 30%, #fbf3e8 0%, #f0e0cc 60%, #e2cdb4 100%); }
+  #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl { position: absolute; left: 0; top: 0; will-change: transform; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .bub { padding: 3px 9px; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgba(40, 30, 20, .18);
+    font-size: 11px; font-weight: 600; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  .bub:empty { display: none; }
+  .bub.wait { background: #fff1d6; color: #8a4b00; pointer-events: auto; cursor: pointer; animation: bob 1s ease-in-out infinite; }
+  .bub.cold { background: #e8edf3; color: #475569; pointer-events: auto; cursor: pointer; }
+  .bub.done { background: #e0f2fe; color: #075985; pointer-events: auto; cursor: pointer; }
+  .bub.block { background: #fee2e2; color: #991b1b; }
+  .bub.soft { background: rgba(255,255,255,.85); font-weight: 500; color: var(--muted); }
+  .plaque { padding: 2px 10px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+  @keyframes bob { 50% { transform: translateY(-3px); } }
+
+  .hud { position: fixed; left: 16px; top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--card);
+    backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(40, 30, 20, .12); }
+  .hud h1 { margin: 0 0 2px; font-size: 16px; }
+  .clock { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .clock b { font: 600 20px ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 64px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 8px; }
+  .seg button.on { background: var(--ink); color: #fff; }
+  button { font: inherit; font-size: 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer; }
+  button:hover { filter: brightness(.97); }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .stats { color: var(--muted); margin-top: 6px; }
+  .stats b { color: var(--ink); }
+
+  .legend { position: fixed; left: 16px; bottom: 16px; width: 290px; padding: 10px 14px; border-radius: 14px; background: var(--card);
+    backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(40, 30, 20, .1); font-size: 12px; }
+  .legend h3 { margin: 0 0 4px; font-size: 13px; }
+  .legend ul { margin: 0; padding-left: 16px; color: #5b5046; }
+  .legend li { margin: 1px 0; }
+
+  #panel { position: fixed; right: 16px; top: 16px; width: 290px; max-height: calc(100vh - 32px); overflow: auto; border-radius: 14px;
+    background: var(--card); backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(40, 30, 20, .12); padding: 6px 6px 10px; }
+  #panel h2 { margin: 8px 10px 4px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  #panel h2 i { width: 10px; height: 10px; border-radius: 3px; }
+  #panel h2 span { color: var(--muted); font-weight: 400; margin-left: auto; }
+  .row { display: grid; grid-template-columns: 10px 1fr auto; gap: 0 8px; align-items: center; padding: 6px 8px; border-radius: 9px; cursor: pointer; }
+  .row:hover { background: rgba(0,0,0,.04); }
+  .row .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .s { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .empty { color: var(--muted); padding: 2px 10px 4px; font-size: 12px; }
+
+  .modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(43, 38, 32, .25); }
+  .modal[hidden] { display: none; }
+  .card { width: min(420px, 92vw); padding: 18px 20px; border-radius: 16px; background: #fffdf9; box-shadow: 0 20px 60px rgba(40, 30, 20, .3); }
+  .card .tag { display: inline-block; padding: 1px 8px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 600; }
+  .card h3 { margin: 8px 0 4px; font-size: 17px; }
+  .card .q { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: #fff4e0; color: #7a4300; font-weight: 600; }
+  .card .opts { display: grid; gap: 8px; }
+  .card .opts button { text-align: left; padding: 9px 12px; font-size: 13px; }
+  .card .opts button.rec { border-color: var(--wait); }
+  .card .opts button.rec::after { content: " （推荐）"; color: #b45309; }
+  .card .meta { color: var(--muted); font-size: 12px; margin: 6px 0; }
+  .card ul { margin: 8px 0; padding-left: 18px; }
+  .card .act { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+  .ledger { width: min(560px, 94vw); max-height: 90vh; overflow: auto; padding: 26px 30px; border-radius: 6px;
+    background: #fffaf0 repeating-linear-gradient(#fffaf0 0 27px, #ecdcc4 27px 28px);
+    box-shadow: 0 24px 70px rgba(40, 30, 20, .35); font-family: "Songti SC", "STSong", serif; }
+  .ledger h2 { margin: 0 0 2px; font-size: 24px; letter-spacing: 2px; }
+  .ledger .sub { color: var(--muted); margin-bottom: 12px; font-family: inherit; }
+  .ledger table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .ledger td { padding: 4px 0; }
+  .ledger td:last-child { text-align: right; font-weight: 700; }
+  .ledger h4 { margin: 14px 0 4px; font-size: 15px; }
+  .ledger .cups { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 13px; }
+  .ledger .cups div span { color: var(--muted); }
+  .ledger .act { text-align: right; margin-top: 16px; font-family: -apple-system, "PingFang SC", sans-serif; }
+</style>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+
+<div class="hud">
+  <h1>Session Café</h1>
+  <div style="color:var(--muted)">每个会话是一位顾客的一单；项目是吧台；做完的杯子留在墙上。</div>
+  <div class="clock">
+    <b id="clock">09:00</b><span id="day" style="color:var(--muted)"></span>
+    <span class="seg" id="speed">
+      <button data-s="0">暂停</button><button data-s="1">×1</button><button data-s="4" class="on">×4</button><button data-s="16">×16</button>
+    </span>
+    <button id="close-shop">打烊</button>
+  </div>
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="legend">
+  <h3>杯子怎么读</h3>
+  <ul>
+    <li>器型 = 任务类型：浓缩修 bug，拿铁做功能，手冲做调研，茶壶写文档，外带杯做部署，阿芙佳朵做重构</li>
+    <li>拉花爱心 = 一次就过；纸团 = 被打回几次；缠胶带 = 返工 ≥ 2 次</li>
+    <li>杯子更大、分层更多 = 子 agent 更多</li>
+    <li>金边 = token 花得多</li>
+    <li>灰蓝、不冒热气 = 等你决定超过 1 小时，咖啡凉了</li>
+    <li>只有半杯 = 卡住后放弃</li>
+  </ul>
+</div>
+
+<aside id="panel"></aside>
+
+<div class="modal" id="modal" hidden><div class="card" id="card"></div></div>
+<div class="modal" id="ledger-wrap" hidden><div class="ledger" id="ledger"></div></div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+// ---------- 网格与工具 ----------
+const W = 14, D = 10;
+const tw = (x, z, y = 0) => new THREE.Vector3(x - W / 2 + 0.5, y, z - D / 2 + 0.5);
+const blocked = Array.from({ length: W }, () => new Array(D).fill(false));
+const block = (x, z) => { blocked[x][z] = true; };
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const hex = (c) => "#" + c.toString(16).padStart(6, "0");
+const fmtDur = (m) => (m >= 60 ? `${Math.floor(m / 60)} 小时 ${Math.round(m % 60)} 分` : `${Math.round(m)} 分钟`);
+const fmtClock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(Math.floor(m % 60)).padStart(2, "0")}`;
+const fmtTok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(0)}k` : `${Math.round(n)}`);
+
+// ---------- 渲染 ----------
+const canvas = document.getElementById("c");
+// 省电：默认 30fps、像素比 ≤1.5；URL 加 ?low=1 再降到 20fps、像素比 1
+const LOW = new URLSearchParams(location.search).has("low");
+const FRAME_MS = LOW ? 50 : 33;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1 : 1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false; // 阴影每 0.2 秒更新一次，不是每帧
+const scene = new THREE.Scene();
+const VIEW = 15.5;
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+const HOME_CAM = new THREE.Vector3(17, 15, 17);
+const HOME_TARGET = new THREE.Vector3(1.4, 0.9, -1.6);
+camera.position.copy(HOME_CAM);
+const controls = new OrbitControls(camera, canvas);
+controls.target.copy(HOME_TARGET);
+controls.enableDamping = true;
+controls.minPolarAngle = 0.5; controls.maxPolarAngle = 1.15;
+controls.minAzimuthAngle = 0.12; controls.maxAzimuthAngle = Math.PI / 2 - 0.12;
+controls.minZoom = 0.6; controls.maxZoom = 4;
+function resize() {
+  const a = innerWidth / innerHeight;
+  renderer.setSize(innerWidth, innerHeight, false);
+  Object.assign(camera, { left: -VIEW * a / 2, right: VIEW * a / 2, top: VIEW / 2, bottom: -VIEW / 2 });
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+scene.add(new THREE.HemisphereLight(0xfff6e8, 0xc9a98a, 1.5));
+const sun = new THREE.DirectionalLight(0xffe9cc, 1.9);
+sun.position.set(6, 14, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 45 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+const matCache = new Map();
+function mat(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts }));
+  return matCache.get(key);
+}
+function box(w, h, d, color, x = 0, y = 0, z = 0, parent = scene) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === "object" ? color : mat(color));
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+function group(pos, rotY = 0, parent = scene) {
+  const g = new THREE.Group(); g.position.copy(pos); g.rotation.y = rotY; parent.add(g); return g;
+}
+
+// ---------- 寻路（A*，8 方向，不切墙角） ----------
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+function findPath(sx, sz, gx, gz) {
+  const key = (x, z) => x * 100 + z;
+  const open = [{ x: sx, z: sz, g: 0, f: 0 }];
+  const came = new Map();
+  const gScore = new Map([[key(sx, sz), 0]]);
+  const closed = new Set();
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    const ck = key(cur.x, cur.z);
+    if (closed.has(ck)) continue;
+    closed.add(ck);
+    if (cur.x === gx && cur.z === gz) {
+      const path = [];
+      for (let k = ck; k !== undefined; k = came.get(k)) path.push({ x: Math.floor(k / 100), z: k % 100 });
+      return path.reverse();
+    }
+    for (const [dx, dz] of DIRS) {
+      const nx = cur.x + dx, nz = cur.z + dz;
+      if (nx < 0 || nz < 0 || nx >= W || nz >= D) continue;
+      const isGoal = nx === gx && nz === gz;                     // 目标可以是沙发这类“被占用”格子
+      if (blocked[nx][nz] && !isGoal) continue;
+      if (dx && dz && (blocked[cur.x + dx][cur.z] || blocked[cur.x][cur.z + dz])) continue;
+      const ng = cur.g + (dx && dz ? 1.414 : 1);
+      const nk = key(nx, nz);
+      if (ng < (gScore.get(nk) ?? Infinity)) {
+        gScore.set(nk, ng);
+        came.set(nk, ck);
+        open.push({ x: nx, z: nz, g: ng, f: ng + Math.hypot(gx - nx, gz - nz) });
+      }
+    }
+  }
+  return null;
+}
+
+// ---------- 角色模型（Q 版比例：大头、短身、圆角） ----------
+const geoCache = new Map();
+const cached = (key, make) => { if (!geoCache.has(key)) geoCache.set(key, make()); return geoCache.get(key); };
+function mesh(geo, color, x, y, z, parent) {
+  const m = new THREE.Mesh(geo, typeof color === "object" ? color : mat(color, { roughness: 0.72 }));
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+const rbox = (w, h, d, r, c, x, y, z, p) => mesh(cached(`rb${w},${h},${d},${r}`, () => new RoundedBoxGeometry(w, h, d, 3, r)), c, x, y, z, p);
+const ball = (r, c, x, y, z, p) => mesh(cached(`s${r}`, () => new THREE.SphereGeometry(r, 18, 12)), c, x, y, z, p);
+const capsule = (r, len, c, x, y, z, p) => mesh(cached(`c${r},${len}`, () => new THREE.CapsuleGeometry(r, len, 4, 14)), c, x, y, z, p);
+const cyl = (rt, rb, h, c, x, y, z, p, seg = 18) => mesh(cached(`y${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg)), c, x, y, z, p);
+const torus = (R, r, arc, c, x, y, z, p, seg = 28) => mesh(cached(`t${R},${r},${arc},${seg}`, () => new THREE.TorusGeometry(R, r, 8, seg, arc)), c, x, y, z, p);
+const shade = (c, k = 0.78) => new THREE.Color(c).multiplyScalar(k).getHex();
+
+// 关键高度：胯、肩、脖子。头部局部坐标里头心在 y=0.22，正脸在 z≈0.225。
+const HIP = 0.34, SHOULDER = 0.64, NECK = 0.7;
+const SEAT_LIFT = 0.45 - HIP;                      // 坐下时整体抬高，让胯落在椅面上
+const PROVIDER_COLOR = { Claude: 0xd97757, Codex: 0x1f2328 };
+
+function hairCap(h, c, lift = 0) {
+  rbox(0.53, 0.2, 0.48, 0.09, c, 0, 0.37 + lift, -0.01, h);
+  rbox(0.53, 0.3, 0.14, 0.06, c, 0, 0.25, -0.18, h);
+  for (const s of [-1, 1]) rbox(0.05, 0.18, 0.2, 0.025, c, 0.255 * s, 0.3, -0.04, h);
+}
+function fringe(h, c, tilt) {
+  const f = rbox(0.46, 0.09, 0.1, 0.04, c, 0, 0.41, 0.18, h);
+  f.rotation.z = tilt;
+}
+const HAIR = {
+  messy(h, c) {
+    hairCap(h, c);
+    for (const [x, z, rx, rz] of [[-0.14, 0.05, 0.3, 0.5], [0, 0.1, 0.5, 0], [0.15, 0, 0.2, -0.5], [0.05, -0.12, -0.4, -0.2], [-0.1, -0.1, -0.3, 0.3]]) {
+      rbox(0.14, 0.14, 0.14, 0.05, c, x, 0.46, z, h).rotation.set(rx, 0.6, rz);
+    }
+    fringe(h, c, 0.06);
+  },
+  short(h, c) { hairCap(h, c); fringe(h, c, -0.06); },
+  slick(h, c) {
+    hairCap(h, c, 0.015);
+    rbox(0.32, 0.09, 0.12, 0.045, c, 0.07, 0.44, 0.16, h).rotation.z = -0.18;
+    rbox(0.012, 0.02, 0.3, 0.006, shade(c, 0.6), -0.1, 0.475, 0, h);   // 分缝
+  },
+  long(h, c) {
+    hairCap(h, c);
+    fringe(h, c, 0.08);
+    for (const s of [-1, 1]) rbox(0.1, 0.42, 0.3, 0.05, c, 0.25 * s, 0.13, -0.05, h);
+    rbox(0.52, 0.44, 0.12, 0.06, c, 0, 0.13, -0.2, h);
+  },
+  bun(h, c) {
+    hairCap(h, c);
+    fringe(h, c, 0);
+    ball(0.12, c, 0, 0.5, -0.1, h);
+    torus(0.07, 0.018, Math.PI * 2, 0xe05d7d, 0, 0.47, -0.08, h).rotation.x = Math.PI / 2 - 0.4;
+  },
+};
+const HATS = {
+  capBack(h, c) {
+    rbox(0.54, 0.17, 0.5, 0.08, c, 0, 0.43, -0.01, h);
+    rbox(0.38, 0.03, 0.22, 0.012, shade(c), 0, 0.36, -0.31, h);
+    ball(0.03, shade(c), 0, 0.52, -0.01, h);
+  },
+  helmet(h, c) {
+    mesh(cached("dome", () => new THREE.SphereGeometry(0.29, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2)), c, 0, 0.35, -0.01, h).scale.set(1, 0.78, 1.02);
+    cyl(0.335, 0.335, 0.025, c, 0, 0.355, 0.02, h, 28);
+    rbox(0.07, 0.07, 0.5, 0.03, shade(c, 0.9), 0, 0.57, -0.01, h);
+  },
+  beanie(h, c) {
+    rbox(0.55, 0.25, 0.51, 0.11, c, 0, 0.43, -0.01, h);
+    rbox(0.57, 0.09, 0.53, 0.04, shade(c, 0.85), 0, 0.33, -0.01, h);
+    ball(0.07, 0xf4efe6, 0, 0.58, -0.01, h);
+  },
+  beret(h, c) {
+    cyl(0.29, 0.26, 0.07, c, 0.03, 0.48, -0.02, h, 28).rotation.z = -0.2;
+    ball(0.03, c, 0.06, 0.53, -0.02, h);
+  },
+};
+const ACCESSORIES = {
+  headphones(h, L) {
+    const c = L.accColor ?? 0x2b2d42;
+    torus(0.29, 0.028, Math.PI, c, 0, 0.22, 0, h);
+    for (const s of [-1, 1]) {
+      cyl(0.09, 0.09, 0.07, c, 0.275 * s, 0.2, 0, h).rotation.z = Math.PI / 2;
+      cyl(0.07, 0.07, 0.02, 0x2b2d42, 0.24 * s, 0.2, 0, h).rotation.z = Math.PI / 2;
+    }
+  },
+  glassesRound(h) { glasses(h, 18, 1); },
+  glassesRect(h) { glasses(h, 4, 1.35); },
+  beard(h, L) {
+    rbox(0.44, 0.17, 0.15, 0.07, L.hair, 0, 0.08, 0.15, h);
+    rbox(0.15, 0.035, 0.03, 0.015, L.hair, 0, 0.118, 0.226, h);
+  },
+  pencil(h) {
+    cyl(0.013, 0.013, 0.2, 0xf2c14e, 0.27, 0.33, 0.02, h, 6).rotation.x = 1.25;
+    ball(0.013, 0xf08a9b, 0.27, 0.36, -0.07, h);
+  },
+};
+function glasses(h, seg, sx) {
+  const frame = 0x2b2b2b;
+  for (const s of [-1, 1]) {
+    const r = torus(0.058, 0.011, Math.PI * 2, frame, 0.1 * s, 0.2, 0.25, h, seg);
+    if (seg === 4) r.rotation.z = Math.PI / 4;
+    r.scale.x = sx;
+    rbox(0.012, 0.012, 0.24, 0.005, frame, 0.238 * s, 0.215, 0.13, h);
+  }
+  rbox(0.05, 0.012, 0.012, 0.005, frame, 0, 0.21, 0.25, h);
+}
+// 服装都挂在 body 上；躯干中心 y=0.54，正面 z≈0.125
+const OUTFITS = {
+  hoodie(b, L) {
+    rbox(0.32, 0.12, 0.13, 0.05, shade(L.top), 0, 0.68, -0.12, b);
+    rbox(0.22, 0.08, 0.03, 0.02, shade(L.top, 0.88), 0, 0.45, 0.123, b);
+    for (const s of [-1, 1]) cyl(0.008, 0.008, 0.11, 0xffffff, 0.045 * s, 0.6, 0.13, b, 6);
+  },
+  vest(b, L) {
+    for (const s of [-1, 1]) rbox(0.15, 0.31, 0.06, 0.025, L.vest, 0.092 * s, 0.53, 0.1, b);
+    rbox(0.37, 0.31, 0.1, 0.04, L.vest, 0, 0.53, -0.08, b);
+    cyl(0.01, 0.01, 0.08, 0x1d3557, 0.1, 0.6, 0.135, b, 6);
+  },
+  polo(b, L) {
+    for (const s of [-1, 1]) rbox(0.1, 0.035, 0.07, 0.015, 0xffffff, 0.06 * s, 0.685, 0.09, b).rotation.z = 0.35 * s;
+    for (const y of [0.62, 0.58]) ball(0.012, 0xffffff, 0, y, 0.128, b);
+    rbox(0.37, 0.04, 0.26, 0.015, shade(L.top, 0.85), 0, 0.43, 0, b);
+  },
+  safety(b, L) {
+    for (const s of [-1, 1]) rbox(0.15, 0.31, 0.06, 0.025, L.vest, 0.092 * s, 0.53, 0.1, b);
+    rbox(0.37, 0.31, 0.1, 0.04, L.vest, 0, 0.53, -0.08, b);
+    const stripe = mat(0xe8edf2, { emissive: 0xb8c4d0, emissiveIntensity: 0.35, roughness: 0.3 });
+    for (const y of [0.47, 0.57]) rbox(0.38, 0.03, 0.27, 0.012, stripe, 0, y, 0, b);
+  },
+  cardigan(b, L) {
+    rbox(0.1, 0.31, 0.02, 0.01, L.inner, 0, 0.54, 0.123, b);
+    for (const y of [0.46, 0.53, 0.6]) ball(0.014, 0xf5e6c8, 0.065, y, 0.128, b);
+  },
+  labcoat(b, L) {
+    rbox(0.38, 0.25, 0.27, 0.06, 0xf7f7f5, 0, 0.33, 0, b);
+    rbox(0.09, 0.12, 0.02, 0.01, L.inner, 0, 0.63, 0.123, b);
+    rbox(0.08, 0.06, 0.015, 0.008, 0xe9e9e6, 0.09, 0.55, 0.128, b);
+    cyl(0.009, 0.009, 0.07, 0x3a86ff, 0.07, 0.59, 0.13, b, 6);
+  },
+  scarf(b, L) {
+    torus(0.14, 0.05, Math.PI * 2, L.scarf, 0, 0.69, 0, b).rotation.x = Math.PI / 2;
+    rbox(0.09, 0.22, 0.04, 0.02, L.scarf, 0.07, 0.56, 0.145, b).rotation.z = 0.08;
+    rbox(0.37, 0.04, 0.26, 0.015, shade(L.top, 0.85), 0, 0.43, 0, b);
+  },
+  suit(b, L) {
+    rbox(0.11, 0.17, 0.02, 0.01, 0xffffff, 0, 0.6, 0.123, b);
+    rbox(0.045, 0.17, 0.02, 0.01, L.tie, 0, 0.57, 0.133, b);
+    ball(0.024, L.tie, 0, 0.66, 0.132, b);
+    for (const s of [-1, 1]) rbox(0.05, 0.18, 0.02, 0.01, shade(L.top, 0.8), 0.075 * s, 0.6, 0.127, b).rotation.z = 0.3 * s;
+  },
+};
+
+const agentMeshes = [];
+function makeCharacter(L, agent, target = scene) {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const legs = [], arms = [];
+
+  for (const s of [-1, 1]) {
+    const p = new THREE.Group();
+    p.position.set(0.085 * s, HIP, 0);
+    body.add(p);
+    capsule(0.068, 0.17, L.pants, 0, -0.14, 0, p);
+    rbox(0.135, 0.09, 0.2, 0.04, L.shoes, 0, -0.295, 0.03, p);
+    legs.push(p);
+  }
+  rbox(0.34, 0.12, 0.24, 0.05, L.pants, 0, 0.38, 0, body);
+  rbox(0.36, 0.32, 0.25, 0.09, L.top, 0, 0.54, 0, body);
+  OUTFITS[L.outfit]?.(body, L);
+  if (L.provider) rbox(0.06, 0.08, 0.012, 0.01, PROVIDER_COLOR[L.provider], -0.1, 0.6, 0.128, body);    // 工牌：Claude 橙 / Codex 黑
+
+  let mug = null;
+  for (const s of [-1, 1]) {
+    const p = new THREE.Group();
+    p.position.set(0.225 * s, SHOULDER, 0);
+    p.rotation.z = 0.08 * s;
+    body.add(p);
+    capsule(0.058, 0.14, L.sleeve ?? L.top, 0, -0.11, 0, p);
+    ball(0.058, L.skin, 0, -0.25, 0, p);
+    arms.push(p);
+    if (s === 1) {
+      mug = new THREE.Group();
+      mug.position.set(0, -0.27, 0.06);
+      cyl(0.045, 0.04, 0.1, 0xffffff, 0, 0, 0, mug);
+      cyl(0.04, 0.04, 0.01, 0x6b3e26, 0, 0.046, 0, mug);
+      torus(0.027, 0.009, Math.PI * 2, 0xffffff, 0.05, 0, 0, mug, 12).rotation.y = Math.PI / 2;
+      mug.visible = false;
+      p.add(mug);
+    }
+  }
+
+  const head = new THREE.Group();
+  head.position.set(0, NECK, 0);
+  body.add(head);
+  rbox(0.5, 0.45, 0.45, 0.17, L.skin, 0, 0.22, 0, head);
+  for (const s of [-1, 1]) ball(0.05, L.skin, 0.25 * s, 0.2, 0, head);
+
+  const face = new THREE.Group();
+  face.position.set(0, 0.2, 0.225);
+  head.add(face);
+  const eyes = new THREE.Group();
+  face.add(eyes);
+  for (const s of [-1, 1]) {
+    ball(0.042, 0x2a211c, 0.1 * s, 0, 0, eyes).scale.set(0.9, 1.2, 0.45);
+    ball(0.013, 0xffffff, 0.1 * s + 0.014, 0.022, 0.019, eyes);
+    rbox(0.08, 0.022, 0.02, 0.01, shade(L.hair, 0.9), 0.1 * s, 0.085, 0, face).rotation.z = -0.12 * s;
+    ball(0.035, 0xf2a0a0, 0.165 * s, -0.06, -0.02, face).scale.set(1, 0.7, 0.5);
+  }
+  const mouth = rbox(0.06, 0.02, 0.02, 0.009, 0x8a3b2e, 0, -0.1, 0.002, face);
+
+  HAIR[L.hairStyle](head, L.hair);
+  if (L.hat) HATS[L.hat](head, L.hatColor);
+  for (const a of L.acc ?? []) ACCESSORIES[a](head, L);
+
+  if (agent) root.traverse((o) => { if (o.isMesh) { o.userData.agent = agent; agentMeshes.push(o); } });
+  target.add(root);
+  return { root, body, head, legs, arms, eyes, mouth, mug };
+}
+
+
+
+OUTFITS.apron = (b, L) => {
+  rbox(0.3, 0.4, 0.03, 0.015, L.apron, 0, 0.44, 0.125, b);
+  for (const s of [-1, 1]) rbox(0.035, 0.16, 0.02, 0.01, L.apron, 0.11 * s, 0.66, 0.122, b);
+};
+
+// ---------- 店面 ----------
+const PROJECTS = [
+  { name: "工作台", color: 0xe07a5f },
+  { name: "消息协议", color: 0x3a86ff },
+  { name: "部署仓库", color: 0x2a9d8f },
+];
+const STATION_X = [3, 6, 9];
+const COUNTER_Z = 2;
+const counterTop = 1.02;
+
+{
+  const c = document.createElement("canvas");
+  c.width = W * 32; c.height = D * 32;
+  const g = c.getContext("2d");
+  for (let z = 0; z < D * 4; z++) {
+    let x = -(z % 3) * 40;
+    while (x < W * 32) {
+      const w = 90 + Math.random() * 60;
+      g.fillStyle = pick(["#c99a6b", "#c4935f", "#cfa274", "#bf8d5c"]);
+      g.fillRect(x, z * 8, w - 1, 7);
+      x += w;
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  box(W + 0.3, 0.35, D + 0.3, 0x9c7552, 0, -0.18, 0);
+  const wall = 0xf3e6d3, wainscot = 0x7a8f6a;
+  box(W + 0.2, 2.6, 0.2, wall, -0.1, 1.3, -D / 2 - 0.1);
+  box(0.2, 2.6, D, wall, -W / 2 - 0.1, 1.3, 0);
+  box(W + 0.2, 0.9, 0.04, wainscot, -0.1, 0.45, -D / 2 + 0.02);
+  box(0.04, 0.9, D, wainscot, -W / 2 + 0.02, 0.45, 0);
+  // 菜单黑板
+  const mb = tw(11.5, 0);
+  box(2.2, 1.2, 0.05, 0x6b4a2f, mb.x, 1.75, -D / 2 + 0.03);
+  box(2.0, 1.0, 0.05, 0x2e3b32, mb.x, 1.75, -D / 2 + 0.06);
+  for (let i = 0; i < 5; i++) box(rand(0.6, 1.4), 0.04, 0.01, 0xf5f0e6, mb.x - 0.2 + rand(-0.2, 0.2), 2.1 - i * 0.17, -D / 2 + 0.09);
+  // 左墙窗户
+  const glass = mat(0xcfe8ff, { emissive: 0xa8d4ff, emissiveIntensity: 0.5, roughness: 0.2 });
+  const wp = tw(0, 1.6);
+  box(0.05, 1.2, 1.8, 0xffffff, -W / 2 + 0.02, 1.7, wp.z);
+  box(0.06, 1.0, 1.6, glass, -W / 2 + 0.03, 1.7, wp.z);
+  // 门垫
+  const dm = tw(13, 9);
+  box(0.9, 0.02, 0.9, 0x8b3a2b, dm.x, 0.01, dm.z);
+}
+
+// 吧台
+{
+  const c = tw(6, COUNTER_Z);
+  box(9, 0.98, 0.8, 0x8a5a3b, c.x, 0.49, c.z);
+  box(9.1, 0.06, 0.9, 0xece3d6, c.x, 1.0, c.z);
+  for (let x = 2; x <= 10; x++) block(x, COUNTER_Z);
+  STATION_X.forEach((sx, i) => {
+    const p = tw(sx, COUNTER_Z);
+    const g = group(new THREE.Vector3(p.x, counterTop, p.z - 0.22));
+    box(0.7, 0.55, 0.35, 0xc9ccd1, 0, 0.28, 0, g);
+    box(0.72, 0.08, 0.37, PROJECTS[i].color, 0, 0.58, 0, g);
+    box(0.5, 0.04, 0.1, 0x2b2b2b, 0, 0.18, 0.18, g);
+    for (const s of [-0.15, 0.15]) box(0.05, 0.12, 0.05, 0x2b2b2b, s, 0.12, 0.2, g);
+    box(0.92, 0.05, 0.02, PROJECTS[i].color, 0, -0.5, 0.63, g);          // 前挡板色条
+  });
+  // 后墙置物架
+  const sh = tw(6, 0);
+  for (const y of [1.45, 1.95]) {
+    box(6.6, 0.05, 0.3, 0x6b4a2f, sh.x, y, -D / 2 + 0.17);
+    for (let i = 0; i < 14; i++) {
+      const jx = sh.x - 3.1 + i * 0.47;
+      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 12), mat(pick([0xf5e6c8, 0xd9b48a, 0x6b3e26, 0xe9d8b5])));
+      jar.position.set(jx, y + 0.14, -D / 2 + 0.17); jar.castShadow = true; scene.add(jar);
+    }
+  }
+  // 挂单轨
+  box(9, 0.03, 0.03, 0x555555, c.x, 2.05, c.z - 0.35);
+}
+
+// 桌椅
+const seats = [];
+function chair(x, z, face) {
+  const g = group(tw(x, z), face + Math.PI);
+  box(0.44, 0.06, 0.42, 0x8a5a3b, 0, 0.42, 0, g);
+  box(0.44, 0.5, 0.06, 0x8a5a3b, 0, 0.7, 0.2, g);
+  for (const [lx, lz] of [[-0.18, -0.17], [0.18, -0.17], [-0.18, 0.17], [0.18, 0.17]]) box(0.05, 0.42, 0.05, 0x5e3d27, lx, 0.21, lz, g);
+}
+function table(x, z) {
+  const p = tw(x, z);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 24), mat(0xf4efe6));
+  top.position.set(p.x, 0.74, p.z); top.castShadow = top.receiveShadow = true; scene.add(top);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.72, 10), mat(0x2b2b2b));
+  leg.position.set(p.x, 0.36, p.z); leg.castShadow = true; scene.add(leg);
+  box(0.4, 0.03, 0.4, 0x2b2b2b, p.x, 0.015, p.z);
+  block(x, z);
+  for (const [dx, f] of [[-1, Math.PI / 2], [1, -Math.PI / 2]]) {
+    chair(x + dx, z, f);
+    seats.push({ x: x + dx, z, face: f, table: p, occupant: null });
+  }
+}
+for (const [x, z] of [[4, 5], [7, 5], [10, 5], [4, 8], [7, 8], [10, 8]]) table(x, z);
+
+// 植物
+{
+  const leaf = mat(0x5a9e5e, { flatShading: true });
+  for (const [tx, tz, s] of [[0, 0, 1.1], [13, 0, 1], [0, 9, 1], [12, 0, 0.8]]) {
+    const pp = tw(tx, tz);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.35, 10), mat(0xd9cfc1));
+    pot.position.set(pp.x, 0.175, pp.z); pot.castShadow = true; scene.add(pot);
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26 * s, 0), leaf);
+      l.position.set(pp.x + rand(-0.1, 0.1), 0.5 + i * 0.22 * s, pp.z + rand(-0.1, 0.1));
+      l.castShadow = true; scene.add(l);
+    }
+    block(tx, tz);
+  }
+}
+
+// 左墙展示架：每个项目一组，归档的杯子留在这里，跨天保留
+const SHELF_Z = [3.1, 5.3, 7.5];
+const SHELF_ROWS = [0.55, 1.0, 1.45, 1.9];
+const SHELF_COLS = 4;
+const shelves = PROJECTS.map((p, i) => {
+  const c = tw(0, SHELF_Z[i]);
+  const x = -W / 2 + 0.22;
+  box(0.36, 1.95, 0.06, 0x6b4a2f, x, 1.0, c.z - 0.95);
+  box(0.36, 1.95, 0.06, 0x6b4a2f, x, 1.0, c.z + 0.95);
+  for (const y of SHELF_ROWS) box(0.36, 0.04, 1.9, 0x8a5a3b, x, y - 0.02, c.z);
+  box(0.06, 0.1, 1.9, p.color, x + 0.17, 2.15, c.z);
+  for (let z = Math.floor(SHELF_Z[i] - 1); z <= Math.ceil(SHELF_Z[i] + 1); z++) if (z >= 0 && z < D) block(0, z);
+  return { x, z: c.z, items: [] };
+});
+
+// ---------- 寻路兼容：门口与站位 ----------
+const DOOR = { x: 13, z: 9 };
+
+// ---------- 杯子（产出物） ----------
+const TYPES = {
+  bug: { name: "浓缩", label: "修 bug" },
+  feature: { name: "拿铁", label: "做功能" },
+  research: { name: "手冲", label: "调研" },
+  docs: { name: "一壶茶", label: "写文档" },
+  deploy: { name: "外带", label: "部署" },
+  refactor: { name: "阿芙佳朵", label: "重构" },
+};
+const COFFEE = 0x6b3e26, COLD = 0x8f8a86;
+const gold = () => mat(0xd4a017, { metalness: 0.7, roughness: 0.3 });
+
+// final=false 时只画器型和液面；final=true 时加上全部经历痕迹
+function makeCup(s, fill = 1, final = false) {
+  const g = new THREE.Group();
+  const k = 1 + 0.13 * Math.min(s.subagents, 4);
+  const cold = s.waited > 60;
+  const liquidC = cold ? COLD : COFFEE;
+  const vesselC = cold ? 0xdfe6ee : 0xffffff;
+  const add = (geo, color, x, y, z) => { const m = new THREE.Mesh(geo, typeof color === "object" ? color : mat(color, { roughness: 0.5 })); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  let topY = 0.1, r = 0.08, rimR = 0.09;
+  const liquid = (rad, h, base) => { if (fill > 0.02) add(new THREE.CylinderGeometry(rad, rad * 0.9, h * fill, 18), liquidC, 0, base + h * fill / 2, 0); };
+  switch (s.type) {
+    case "bug":
+      add(new THREE.CylinderGeometry(0.15, 0.13, 0.02, 20), vesselC, 0, 0.01, 0);
+      add(new THREE.CylinderGeometry(0.08, 0.06, 0.1, 18, 1, true), vesselC, 0, 0.07, 0).material.side = THREE.DoubleSide;
+      add(new THREE.TorusGeometry(0.03, 0.01, 6, 12), vesselC, 0.09, 0.08, 0);
+      liquid(0.072, 0.08, 0.03); topY = 0.12; rimR = 0.08; break;
+    case "feature": {
+      const layers = 1 + Math.min(s.subagents, 3);
+      for (let i = 0; i < layers; i++) {
+        const h = 0.2 / layers;
+        if (fill * layers > i) add(new THREE.CylinderGeometry(0.068, 0.06, h * Math.min(1, fill * layers - i), 18), i % 2 ? 0xe9d6b8 : liquidC, 0, 0.02 + h * i + h * Math.min(1, fill * layers - i) / 2, 0);
+      }
+      add(new THREE.CylinderGeometry(0.075, 0.065, 0.22, 18, 1, true), mat(0xeaf6ff, { transparent: true, opacity: 0.35, roughness: 0.1, side: THREE.DoubleSide }), 0, 0.11, 0);
+      topY = 0.22; rimR = 0.076; break;
+    }
+    case "research":
+      add(new THREE.CylinderGeometry(0.06, 0.09, 0.14, 18), mat(0xeaf6ff, { transparent: true, opacity: 0.45, roughness: 0.1 }), 0, 0.07, 0);
+      liquid(0.07, 0.1, 0.01);
+      add(new THREE.CylinderGeometry(0.11, 0.04, 0.1, 18, 1, true), mat(0xf2efe9, { side: THREE.DoubleSide }), 0, 0.2, 0);
+      add(new THREE.TorusGeometry(0.03, 0.008, 6, 10), 0x6b4a2f, 0.1, 0.08, 0);
+      topY = 0.25; rimR = 0.11; break;
+    case "docs": {
+      const pot = add(new THREE.SphereGeometry(0.1, 18, 12), vesselC, 0, 0.09, 0); pot.scale.y = 0.85;
+      add(new THREE.CylinderGeometry(0.012, 0.02, 0.1, 8), vesselC, 0.11, 0.12, 0).rotation.z = -0.9;
+      add(new THREE.TorusGeometry(0.045, 0.01, 6, 12), vesselC, -0.11, 0.1, 0);
+      add(new THREE.SphereGeometry(0.015, 8, 6), 0x9c7552, 0, 0.19, 0);
+      add(new THREE.CylinderGeometry(0.06, 0.07, 0.006, 16), fill < 0.98 ? 0xcfc7bb : vesselC, 0, 0.17, 0);
+      topY = 0.19; rimR = 0.07; break;
+    }
+    case "deploy":
+      add(new THREE.CylinderGeometry(0.075, 0.058, 0.2, 18), cold ? 0xd9dde2 : 0xf3ead9, 0, 0.1, 0);
+      add(new THREE.CylinderGeometry(0.078, 0.07, 0.07, 18), mat(PROJECTS[s.project].color), 0, 0.09, 0);
+      if (fill >= 0.98) add(new THREE.CylinderGeometry(0.08, 0.08, 0.025, 18), 0xffffff, 0, 0.21, 0);
+      topY = 0.225; rimR = 0.08; break;
+    case "refactor":
+      add(new THREE.SphereGeometry(0.1, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(vesselC, { side: THREE.DoubleSide }), 0, 0.1, 0);
+      liquid(0.085, 0.03, 0.04);
+      if (fill > 0.5) add(new THREE.SphereGeometry(0.055 * Math.min(1, fill), 14, 10), 0xfff6e3, 0, 0.1, 0);
+      topY = 0.16; rimR = 0.1; break;
+  }
+  g.scale.setScalar(k);
+  g.userData.topY = topY * k;
+  if (!final) return g;
+
+  if (s.reworks === 0 && !s.abandoned) {
+    const heart = new THREE.Group();
+    for (const sx of [-1, 1]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), mat(0xfff8ec)); b.position.set(0.016 * sx, 0, -0.01); b.scale.y = 0.3; heart.add(b); }
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.04, 10), mat(0xfff8ec)); tip.rotation.x = Math.PI / 2; tip.position.z = 0.02; tip.scale.y = 0.6; heart.add(tip);
+    heart.position.y = topY + 0.006; g.add(heart);
+  }
+  for (let i = 0; i < Math.min(s.reworks, 3); i++) {
+    const p = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035, 0), mat(0xfbfaf6, { flatShading: true }));
+    p.position.set(0.16 + i * 0.07, 0.035, 0.08 - i * 0.03); p.rotation.set(i, i * 2, 0); p.castShadow = true; g.add(p);
+  }
+  if (s.reworks >= 2) add(new THREE.TorusGeometry(rimR * 0.92, 0.012, 6, 20), 0xd8c08a, 0, topY * 0.45, 0).rotation.x = Math.PI / 2;
+  if (s.tokens > 60000) {
+    add(new THREE.TorusGeometry(rimR, 0.008, 6, 24), gold(), 0, topY, 0).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.17, 0.17, 0.012, 24), gold(), 0, 0.004, 0);
+  }
+  return g;
+}
+function steamFor(parent, y) {
+  const s = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }));
+    p.userData.o = i / 3; s.add(p);
+  }
+  s.position.y = y; parent.add(s);
+  return s;
+}
+function animSteam(s, t) {
+  s.children.forEach((p) => {
+    const f = (t * 0.6 + p.userData.o) % 1;
+    p.position.set(Math.sin(f * 6 + p.userData.o * 9) * 0.03, f * 0.3, 0);
+    p.material.opacity = 0.5 * (1 - f);
+    p.scale.setScalar(1 + f);
+  });
+}
+function traitsOf(s) {
+  const t = [`${TYPES[s.type].name}：这单是${TYPES[s.type].label}`];
+  if (s.abandoned) t.push("只有半杯：卡住后放弃了");
+  else if (s.reworks === 0) t.push("拉花爱心：一次就验收通过");
+  if (s.reworks) t.push(`${Math.min(s.reworks, 3)} 个纸团：被打回 ${s.reworks} 次${s.reworks >= 2 ? "，杯身缠了胶带" : ""}`);
+  if (s.subagents) t.push(`杯子放大 ${s.subagents} 档${s.type === "feature" ? `、${1 + Math.min(s.subagents, 3)} 层` : ""}：用了 ${s.subagents} 个子 agent`);
+  if (s.tokens > 60000) t.push(`金边：花了 ${fmtTok(s.tokens)} token`);
+  if (s.waited > 60) t.push(`凉了：等你决定共 ${fmtDur(s.waited)}`);
+  return t;
+}
+
+// ---------- 角色 ----------
+const SKINS = [0xf6d2b5, 0xe0ac84, 0xc98e66, 0x8d5a3b, 0xf1c9a5, 0xe8b48f];
+const HAIRC = [0x3b2a20, 0x1d1a18, 0x8c3b22, 0xc89b5e, 0x161616, 0x5a3a22];
+const TOPS = [0xf08a5d, 0x6cc3a0, 0xb39ddb, 0xe76f51, 0x2f3e5c, 0xf2cc8f, 0x81b29a, 0xdfe3e8, 0xef476f];
+const PANTS = [0x3b5b92, 0x2f3136, 0xc8b48a, 0x4a3f5c, 0x3d405b];
+function customerLook() {
+  return {
+    skin: pick(SKINS), hair: pick(HAIRC), hairStyle: pick(["messy", "short", "slick", "long", "bun"]),
+    top: pick(TOPS), outfit: pick([null, "hoodie", "polo", "cardigan", "scarf"]), inner: 0xffffff, scarf: pick([0xf4e3c1, 0xe63946, 0x264653]),
+    pants: pick(PANTS), shoes: pick([0xf4f1ea, 0x2f2a26, 0x6b4a2f]),
+    acc: Math.random() < 0.3 ? [pick(["glassesRound", "glassesRect"])] : [],
+    hat: Math.random() < 0.25 ? pick(["beanie", "beret", "capBack"]) : null, hatColor: pick(TOPS),
+  };
+}
+const pickables = [];
+class Actor {
+  constructor(look, onPick) {
+    this.m = makeCharacter(look, null);
+    if (onPick) this.m.root.traverse((o) => { if (o.isMesh) { o.userData.pick = onPick; pickables.push(o); } });
+    this.pos = this.m.root.position;
+    this.facing = 0; this.targetFacing = 0; this.path = [];
+    this.pose = "stand"; this.activity = "idle"; this.phase = Math.random() * 9; this.blink = rand(1, 4);
+  }
+  tile() {
+    return { x: Math.min(W - 1, Math.max(0, Math.round(this.pos.x + W / 2 - 0.5))), z: Math.min(D - 1, Math.max(0, Math.round(this.pos.z + D / 2 - 0.5))) };
+  }
+  goTo(x, z, face, pose, cb) {
+    const t = this.tile();
+    const tiles = findPath(t.x, t.z, x, z) || [t, { x, z }];
+    this.path = tiles.slice(1).map((p) => tw(p.x, p.z));
+    if (!this.path.length) this.path.push(tw(x, z));
+    this.endFace = face; this.endPose = pose; this.onArrive = cb; this.pose = "walk";
+  }
+  remove() {
+    scene.remove(this.m.root);
+    this.m.root.traverse((o) => { const i = pickables.indexOf(o); if (i >= 0) pickables.splice(i, 1); });
+  }
+  update(dt, t) {
+    if (this.path.length) {
+      const n = this.path[0], dx = n.x - this.pos.x, dz = n.z - this.pos.z, d = Math.hypot(dx, dz), step = 2 * dt;
+      if (d <= step) {
+        this.pos.x = n.x; this.pos.z = n.z; this.path.shift();
+        if (!this.path.length) { this.pose = this.endPose; this.targetFacing = this.endFace; const cb = this.onArrive; this.onArrive = null; cb && cb(); }
+      } else { this.pos.x += dx / d * step; this.pos.z += dz / d * step; this.targetFacing = Math.atan2(dx, dz); }
+    }
+    this.animate(dt, t);
+  }
+  animate(dt, t) {
+    const m = this.m, k = 1 - Math.exp(-dt * 12);
+    let diff = Math.atan2(Math.sin(this.targetFacing - this.facing), Math.cos(this.targetFacing - this.facing));
+    this.facing += diff * (1 - Math.exp(-dt * 10));
+    m.root.rotation.y = this.facing;
+    let legL = 0, legR = 0, armL = 0, armR = 0, bob = 0, rootY = 0, headY = 0, headX = 0, headZ = 0;
+    const walking = this.path.length > 0, a = this.activity;
+    if (walking) {
+      this.phase += dt * 11;
+      const s = Math.sin(this.phase);
+      legL = s * 0.6; legR = -s * 0.6; armL = -s * 0.5; armR = s * 0.5; bob = Math.abs(Math.cos(this.phase)) * 0.045;
+    } else {
+      if (this.pose === "sit") { legL = legR = -Math.PI / 2; rootY = SEAT_LIFT; }
+      if (a === "phone") { armL = armR = -1.1; headX = 0.35; }
+      else if (a === "sleep") { armL = armR = -1.4; headX = 0.5; headZ = 0.3; }
+      else if (a === "wave") { armR = -2.7 + Math.sin(t * 9) * 0.35; headY = Math.sin(t * 2) * 0.4; }
+      else if (a === "drink") { armR = Math.sin(t * 1.2 + this.phase) > 0.2 ? -2.0 : -0.9; }
+      else if (a === "brew") { armL = -1.2 + Math.sin(t * 6) * 0.2; armR = -1.0 + Math.sin(t * 6 + 2) * 0.25; headX = 0.25; }
+      else if (a === "happy") { armL = armR = -0.3; headY = Math.sin(t * 3) * 0.2; bob = Math.abs(Math.sin(t * 6)) * 0.03; }
+      else { headY = Math.sin(t * 0.7 + this.phase) * 0.3; bob = Math.sin(t * 2 + this.phase) * 0.01; }
+    }
+    const L = (o, v) => { o.rotation.x += (v - o.rotation.x) * k; };
+    L(m.legs[0], legL); L(m.legs[1], legR); L(m.arms[0], armL); L(m.arms[1], armR); L(m.head, headX);
+    m.head.rotation.y += (headY - m.head.rotation.y) * k;
+    m.head.rotation.z += (headZ - m.head.rotation.z) * k;
+    m.body.position.y = bob;
+    this.pos.y += (rootY - this.pos.y) * k;
+    this.blink -= dt; if (this.blink < 0) this.blink = rand(2.5, 5);
+    m.eyes.scale.y = a === "sleep" && !walking ? 0.15 : this.blink < 0.12 ? 0.15 : 1;
+    let mx = 1, my = 1;
+    if (!walking && a === "wave") { mx = 0.7; my = 2.6; }
+    else if (!walking && a === "happy") { mx = 1.4; my = 1.6; }
+    m.mouth.scale.set(mx, my, 1);
+    m.mug.visible = false;
+  }
+}
+
+// 咖啡师：每个吧台一位，子 agent 多时有帮手
+const baristas = STATION_X.map((sx, i) => {
+  const crew = [0, -1, 1].map((dx, j) => {
+    const look = { skin: SKINS[(i * 2 + j) % SKINS.length], hair: HAIRC[(i + j * 2) % HAIRC.length], hairStyle: ["short", "bun", "messy"][(i + j) % 3],
+      top: 0xf4efe6, outfit: "apron", apron: PROJECTS[i].color, pants: 0x2f3136, shoes: 0x2f2a26, hat: j === 0 ? "beret" : null, hatColor: 0x2b2620 };
+    const a = new Actor(look);
+    a.pos.copy(tw(sx + dx * 0.9, 1)); a.pos.z += 0.15;
+    a.m.root.visible = j === 0;
+    return a;
+  });
+  return crew;
+});
+
+// ---------- 会话模拟 ----------
+const TITLES = {
+  bug: ["修复登录超时", "修列表闪烁", "排查内存泄漏", "修 CI 失败", "修时区错位"],
+  feature: ["加导出 CSV", "做暗色模式", "新增搜索框", "接入语音输入", "做批量归档"],
+  research: ["调研 three.js 性能", "对比三家向量库", "调研 Bark 通知", "调研等距渲染"],
+  docs: ["写安装文档", "补 API 注释", "整理周报", "写迁移指南"],
+  deploy: ["发布 0.3.0", "迁移到新集群", "配置灰度发布", "回滚昨晚版本"],
+  refactor: ["拆分 service.ts", "重构状态管理", "清理旧接口", "合并重复工具函数"],
+};
+const QUESTIONS = {
+  bug: ["修复方式选哪个？", ["A：加重试", "B：改超时配置", "C：先加日志再定"]],
+  feature: ["按钮放哪？", ["A：顶部工具栏", "B：右键菜单", "C：两处都放"]],
+  research: ["要深入哪一家？", ["A：只看开源方案", "B：开源加商业都看", "C：先出对比表"]],
+  docs: ["文档写给谁看？", ["A：新同事", "B：运维", "C：两份都写"]],
+  deploy: ["允许直接发布到生产吗？", ["A：直接发布", "B：先灰度 10%", "C：等明早"]],
+  refactor: ["这次改动范围？", ["A：只拆文件", "B：顺便改接口", "C：先补测试再拆"]],
+};
+let nextId = 1;
+const sessions = [];
+const sim = { now: 540, day: 1, speed: 4, closed: false, nextSpawn: [rand(0, 15), rand(10, 40), rand(25, 60)].map((v) => 540 + v) };
+let today = null;
+function newDay() { today = { opened: 0, archived: [], reworks: 0, longestWait: null, priciest: null, abandoned: 0 }; }
+newDay();
+
+function spawn(p) {
+  let type, title;
+  for (let i = 0; i < 8; i++) {
+    type = pick(Object.keys(TYPES)); title = pick(TITLES[type]);
+    if (!sessions.some((x) => x.project === p && x.title === title && x.state !== "archived")) break;
+  }
+  const [q, opts] = QUESTIONS[type];
+  const s = {
+    id: nextId++, project: p, type, title,
+    subagents: Math.random() < 0.45 ? 0 : Math.floor(rand(1, 5)), reworks: 0, tokens: 0, state: "running",
+    progress: 0, duration: rand(70, 200), waited: 0, waitStart: 0, decisionsLeft: Math.random() < 0.7 ? 1 + (Math.random() < 0.3) : 0,
+    decision: { question: q, options: opts, recommend: Math.floor(rand(0, 3)) }, openedAt: sim.now, stateAt: sim.now,
+    abandoned: false, blockedFor: 0,
+  };
+  sessions.push(s);
+  today.opened++;
+  s.cup = makeCup(s, 0);
+  s.cupHolder = new THREE.Group();
+  s.cupHolder.scale.setScalar(1.8);
+  s.cupHolder.add(s.cup);
+  s.steam = steamFor(s.cupHolder, s.cup.userData.topY);
+  scene.add(s.cupHolder);
+  s.cup.traverse((o) => { if (o.isMesh) { o.userData.pick = () => openCard(s); pickables.push(o); } });
+  s.ticket = box(0.16, 0.22, 0.01, 0xfffdf6, 0, 0, 0);
+  s.ticketBand = box(0.16, 0.04, 0.012, PROJECTS[p].color, 0, 0, 0);
+  // 顾客
+  s.customer = new Actor(customerLook(), () => openCard(s));
+  s.customer.pos.copy(tw(DOOR.x, DOOR.z));
+  s.customer.goTo(STATION_X[p], COUNTER_Z + 1, Math.PI, "stand", () => {
+    s.customer.activity = "wave";
+    setTimeout(() => {
+      s.customer.activity = "idle";
+      const seat = seats.find((x) => !x.occupant);
+      if (seat) {
+        seat.occupant = s; s.seat = seat;
+        s.customer.goTo(seat.x, seat.z, seat.face, "sit", () => { s.customer.activity = "phone"; });
+      } else s.customer.goTo(12, 3 + (s.id % 4), -Math.PI / 2, "stand", () => { s.customer.activity = "phone"; });
+    }, 900);
+  });
+  s.label = makeLabel(s.customer, 1.55);
+  layoutCounter();
+}
+
+function enter(s, state) {
+  if (s.state === "decision") {
+    const w = sim.now - s.waitStart;
+    if (!today.longestWait || w > today.longestWait.min) today.longestWait = { min: w, title: s.title };
+  }
+  s.state = state; s.stateAt = sim.now;
+  if (state === "decision") { s.waitStart = sim.now; s.replyAfter = Math.random() < 0.6 ? rand(5, 45) : rand(60, 180); }
+}
+function resolveDecision(s, i) {
+  if (s.state !== "decision") return;
+  s.decision.chosen = i; s.decisionsLeft--;
+  enter(s, "running");
+}
+function review(s, ok) {
+  if (s.state !== "delivered") return;
+  if (ok) serve(s);
+  else { s.reworks++; today.reworks++; s.progress = 0.55; enter(s, "running"); }
+}
+function serve(s) {
+  enter(s, "serving");
+  if (!today.priciest || s.tokens > today.priciest.tokens) today.priciest = { tokens: s.tokens, title: s.title };
+  s.steam.visible = false;
+  swapCup(s, makeCup(s, s.abandoned ? 0.45 : 1, true));
+  const seat = s.seat;
+  const to = seat ? new THREE.Vector3(seat.table.x + Math.sign(tw(seat.x, seat.z).x - seat.table.x) * 0.18, 0.77, seat.table.z) : s.customer.pos.clone().setY(1.0);
+  tweenTo(s.cupHolder, to, 1.0, 1.2, () => {
+    s.customer.activity = s.abandoned ? "idle" : "drink";
+    s.leaveAt = sim.now + 20;
+  });
+  layoutCounter();
+}
+function leave(s) {
+  enter(s, "leaving");
+  s.customer.activity = s.abandoned ? "idle" : "happy";
+  if (s.seat) { s.seat.occupant = null; s.seat = null; }
+  s.customer.goTo(DOOR.x, DOOR.z, 0, "stand", () => { s.customer.remove(); s.label.el.remove(); s.label.dead = true; });
+  archive(s);
+}
+function archive(s) {
+  const sh = shelves[s.project];
+  if (sh.items.length >= SHELF_ROWS.length * SHELF_COLS) {
+    const old = sh.items.shift();
+    scene.remove(old.holder);
+  }
+  const i = sh.items.length, row = Math.floor(i / SHELF_COLS), col = i % SHELF_COLS;
+  const target = new THREE.Vector3(sh.x, SHELF_ROWS[row], sh.z - 0.7 + col * 0.47);
+  s.cupHolder.rotation.y = Math.PI / 2;
+  tweenTo(s.cupHolder, target, 1.4, 1.6, null, 1.35);
+  sh.items.push({ s, holder: s.cupHolder });
+  today.archived.push(s);
+  s.state = "archived";
+  s.ticket.visible = s.ticketBand.visible = false;
+}
+
+function tick(dm) {
+  for (let p = 0; p < 3; p++) if (sim.now >= sim.nextSpawn[p]) { spawn(p); sim.nextSpawn[p] = sim.now + rand(70, 130); }
+  for (const s of sessions) {
+    if (s.state === "running") {
+      s.progress += dm / s.duration;
+      s.tokens += dm * rand(80, 300) * (1 + s.subagents * 0.8);
+      if (s.decisionsLeft > 0 && s.progress > 0.25 && Math.random() < dm * 0.02) enter(s, "decision");
+      else if (s.progress > 0.2 && Math.random() < dm * 0.0015) { enter(s, "blocked"); s.blockedFor = rand(20, 60); }
+      else if (s.progress >= 1) { s.progress = 1; enter(s, "delivered"); s.autoReviewAt = sim.now + rand(40, 100); }
+    } else if (s.state === "decision") {
+      s.waited += dm;
+      if (sim.now - s.waitStart > s.replyAfter) resolveDecision(s, s.decision.recommend);
+    } else if (s.state === "blocked") {
+      if (sim.now - s.stateAt > s.blockedFor) {
+        if (Math.random() < 0.12) { s.abandoned = true; today.abandoned++; s.progress = 0.45; serve(s); }
+        else enter(s, "running");
+      }
+    } else if (s.state === "delivered") {
+      if (sim.now >= s.autoReviewAt) review(s, Math.random() > 0.3);
+    } else if (s.state === "serving") {
+      if (s.leaveAt && sim.now >= s.leaveAt) leave(s);
+    }
+  }
+}
+
+// ---------- 吧台上的杯子与挂单 ----------
+function layoutCounter() {
+  for (let p = 0; p < 3; p++) {
+    const list = sessions.filter((s) => s.project === p && ["running", "decision", "blocked", "delivered"].includes(s.state));
+    const base = tw(STATION_X[p], COUNTER_Z);
+    list.forEach((s, i) => {
+      const off = (i - (list.length - 1) / 2) * 0.5;
+      const target = new THREE.Vector3(base.x + off, counterTop, base.z + 0.22);
+      if (!s.placed) { s.cupHolder.position.copy(target); s.placed = true; }
+      else if (!s.cupHolder.userData.tween && s.state !== "serving") s.cupHolder.position.copy(target);
+      s.ticket.position.set(base.x + off, 1.9, base.z - 0.35);
+      s.ticketBand.position.set(base.x + off, 1.99, base.z - 0.34);
+    });
+  }
+}
+
+function swapCup(s, cup) {
+  s.cup.traverse((o) => { const i = pickables.indexOf(o); if (i >= 0) pickables.splice(i, 1); });
+  s.cupHolder.remove(s.cup);
+  s.cup = cup;
+  s.cupHolder.add(cup);
+  cup.traverse((o) => { if (o.isMesh) { o.userData.pick = () => openCard(s); pickables.push(o); } });
+  s.steam.position.y = cup.userData.topY;
+}
+
+// ---------- 补间 ----------
+const tweens = [];
+function tweenTo(obj, to, dur, arc, done, scale) {
+  const t = { obj, from: obj.position.clone(), to, dur, arc, done, t: 0, s0: obj.scale.x, s1: scale ?? obj.scale.x };
+  obj.userData.tween = t; tweens.push(t);
+}
+function runTweens(dt) {
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const w = tweens[i];
+    w.t = Math.min(1, w.t + dt / w.dur);
+    const e = w.t < 0.5 ? 2 * w.t * w.t : 1 - (-2 * w.t + 2) ** 2 / 2;
+    w.obj.position.lerpVectors(w.from, w.to, e);
+    w.obj.position.y += Math.sin(Math.PI * w.t) * w.arc;
+    w.obj.scale.setScalar(w.s0 + (w.s1 - w.s0) * e);
+    if (w.t >= 1) { tweens.splice(i, 1); w.obj.userData.tween = null; w.done && w.done(); }
+  }
+}
+
+// ---------- 标签 ----------
+const labelsEl = document.getElementById("labels");
+const labels = [];
+function makeLabel(actor, h) {
+  const el = document.createElement("div");
+  el.className = "lbl";
+  el.innerHTML = `<div class="bub"></div>`;
+  labelsEl.appendChild(el);
+  const l = { el, bub: el.firstChild, actor, h };
+  labels.push(l);
+  return l;
+}
+const plaques = PROJECTS.map((p, i) => {
+  const el = document.createElement("div");
+  el.className = "lbl";
+  el.innerHTML = `<div class="plaque" style="background:${hex(p.color)}">${p.name}</div>`;
+  labelsEl.appendChild(el);
+  return { el, plaque: el.firstChild, name: p.name, i, pos: tw(STATION_X[i], COUNTER_Z, 2.35) };
+});
+const shelfPlaques = PROJECTS.map((p, i) => {
+  const el = document.createElement("div");
+  el.className = "lbl";
+  el.innerHTML = `<div class="plaque" style="background:${hex(p.color)};font-size:11px">${p.name} · 出品墙</div>`;
+  labelsEl.appendChild(el);
+  return { el, pos: new THREE.Vector3(shelves[i].x, 2.4, shelves[i].z) };
+});
+function bubbleFor(s) {
+  const cold = s.state === "decision" && sim.now - s.waitStart > 60;
+  if (s.state === "decision") return cold ? [`💤 凉了 · 等你 ${fmtDur(sim.now - s.waitStart)}`, "cold"] : [`❗ ${s.decision.question}`, "wait"];
+  if (s.state === "delivered") return ["☕ 出杯了，点我验收", "done"];
+  if (s.state === "blocked") return ["😣 机器卡住了", "block"];
+  if (s.state === "serving") return [s.abandoned ? "只拿到半杯…" : "😋", "soft"];
+  if (s.state === "leaving") return [s.abandoned ? "" : "💰 结账", "soft"];
+  return ["", ""];
+}
+const tmp = new THREE.Vector3();
+function place(el, v) {
+  tmp.copy(v).project(camera);
+  el.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * innerWidth}px, ${(-tmp.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+  el.style.zIndex = String(Math.round((1 - tmp.z) * 1000));
+}
+function updateLabels() {
+  for (const l of labels) {
+    if (l.dead) continue;
+    const s = sessions.find((x) => x.label === l);
+    const [text, cls] = s ? bubbleFor(s) : ["", ""];
+    if (l.bub.textContent !== text) l.bub.textContent = text;
+    const c = "bub" + (cls ? " " + cls : "");
+    if (l.bub.className !== c) { l.bub.className = c; l.bub.onclick = s ? () => openCard(s) : null; }
+    place(l.el, tmp.copy(l.actor.pos).setY(l.actor.pos.y + l.h));
+  }
+  for (const p of [...plaques, ...shelfPlaques]) place(p.el, p.pos);
+  for (const p of plaques) {
+    const waiting = sessions.filter((s) => s.project === p.i && s.state === "decision").length;
+    const text = waiting ? `${p.name} · 🙋 ${waiting} 单等你` : p.name;
+    if (p.plaque.textContent !== text) p.plaque.textContent = text;
+  }
+}
+
+// ---------- 场景状态同步 ----------
+function syncVisuals(t) {
+  for (const s of sessions) {
+    if (s.state === "archived" || s.state === "leaving") continue;
+    const cold = s.state === "decision" && sim.now - s.waitStart > 60;
+    // 顾客状态
+    if (s.customer.path.length === 0 && s.customer.activity !== "wave" && s.state !== "serving") {
+      s.customer.activity = cold ? "sleep" : s.state === "delivered" ? "idle" : "phone";
+    }
+    // 制作中的杯子：液面随进度上涨
+    if (["running", "decision", "blocked", "delivered"].includes(s.state)) {
+      const f = Math.round(s.progress * 10) / 10;
+      const coldNow = s.waited > 60;
+      if (s.cupFill !== f || s.cupCold !== coldNow) {
+        s.cupFill = f; s.cupCold = coldNow;
+        swapCup(s, makeCup(s, f));
+      }
+      s.steam.visible = !coldNow && s.state !== "blocked";
+      animSteam(s.steam, t + s.id);
+      const flash = s.state === "decision" ? (Math.sin(t * 8) > 0 ? 0xf59e0b : 0xfffdf6) : s.state === "delivered" ? 0xbae6fd : 0xfffdf6;
+      s.ticket.material = mat(flash);
+    }
+  }
+  // 咖啡师
+  baristas.forEach((crew, p) => {
+    const mine = sessions.filter((s) => s.project === p);
+    const waiting = mine.some((s) => s.state === "decision");
+    const working = mine.some((s) => s.state === "running");
+    const blockedNow = mine.some((s) => s.state === "blocked");
+    const helpers = Math.min(2, Math.max(0, ...mine.filter((s) => s.state === "running").map((s) => s.subagents)));
+    crew[0].activity = waiting ? "wave" : working ? "brew" : blockedNow ? "idle" : "idle";
+    crew.forEach((a, j) => {
+      if (j > 0) { a.m.root.visible = j <= helpers; a.activity = "brew"; }
+    });
+  });
+}
+
+// ---------- 面板 ----------
+const panel = document.getElementById("panel");
+const STATE_LABEL = { running: ["制作中", "var(--run)"], decision: ["等你决定", "var(--wait)"], blocked: ["卡住了", "var(--block)"], delivered: ["待验收", "var(--done)"], serving: ["已出杯", "var(--muted)"] };
+function renderPanel() {
+  panel.innerHTML = PROJECTS.map((p, i) => {
+    const list = sessions.filter((s) => s.project === i && STATE_LABEL[s.state]);
+    const rows = list.map((s) => {
+      const cold = s.state === "decision" && sim.now - s.waitStart > 60;
+      const [lab, col] = cold ? ["凉了，等你", "var(--cold)"] : STATE_LABEL[s.state];
+      const extra = s.state === "decision" ? ` · ${fmtDur(sim.now - s.waitStart)}` : s.state === "running" ? ` · ${Math.round(s.progress * 100)}%` : "";
+      return `<div class="row" data-id="${s.id}"><span class="dot" style="background:${col}"></span><span class="t">${s.title}</span><span class="s">${lab}${extra}</span></div>`;
+    }).join("");
+    return `<h2><i style="background:${hex(p.color)}"></i>${p.name}<span>${list.length} 单 · 墙上 ${shelves[i].items.length} 杯</span></h2>${rows || '<div class="empty">暂时没有顾客</div>'}`;
+  }).join("");
+}
+panel.addEventListener("click", (e) => {
+  const r = e.target.closest(".row");
+  if (r) openCard(sessions.find((s) => s.id === +r.dataset.id));
+});
+const statsEl = document.getElementById("stats");
+function renderStats() {
+  const open = sessions.filter((s) => STATE_LABEL[s.state]);
+  const w = open.filter((s) => s.state === "decision").length;
+  statsEl.innerHTML = `店里 <b>${open.length}</b> 单 · <b style="color:#b45309">${w}</b> 单等你 · 今天出品 <b>${today.archived.length}</b> 杯`;
+}
+
+// ---------- 卡片 ----------
+const modal = document.getElementById("modal"), card = document.getElementById("card");
+function openCard(s) {
+  if (!s) return;
+  const p = PROJECTS[s.project];
+  const head = `<span class="tag" style="background:${hex(p.color)}">${p.name}</span> <span class="meta">#${s.id} · ${TYPES[s.type].label} · ${fmtClock(s.openedAt)} 点单</span><h3>${s.title}</h3>`;
+  const meta = `<div class="meta">子 agent ${s.subagents} 个 · ${fmtTok(s.tokens)} token · 返工 ${s.reworks} 次 · 累计等你 ${fmtDur(s.waited + (s.state === "decision" ? sim.now - s.waitStart : 0))}</div>`;
+  let body = "";
+  if (s.state === "decision") {
+    body = `<div class="q">店员探头问你：${s.decision.question}</div><div class="opts">${s.decision.options.map((o, i) => `<button data-opt="${i}" class="${i === s.decision.recommend ? "rec" : ""}">${o}</button>`).join("")}</div>`;
+  } else if (s.state === "delivered") {
+    body = `<p>这一单做好了，等你核查。</p><div class="act"><button data-act="rework">打回重做</button><button class="primary" data-act="ok">验收，端给顾客</button></div>`;
+  } else if (["serving", "leaving", "archived"].includes(s.state)) {
+    body = `<p>这杯为什么长这样：</p><ul>${traitsOf(s).map((t) => `<li>${t}</li>`).join("")}</ul>`;
+  } else if (s.state === "blocked") {
+    body = `<p>机器卡住了，店员在处理。卡太久可能只能做出半杯。</p>`;
+  } else {
+    body = `<p>正在做，进度 ${Math.round(s.progress * 100)}%。</p>`;
+  }
+  card.innerHTML = head + meta + body + (s.state === "decision" || s.state === "delivered" ? "" : `<div class="act"><button class="primary" data-act="close">好</button></div>`);
+  modal.hidden = false;
+  card.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.opt) resolveDecision(s, +b.dataset.opt);
+    if (b.dataset.act === "ok") review(s, true);
+    if (b.dataset.act === "rework") review(s, false);
+    modal.hidden = true;
+  };
+}
+modal.addEventListener("click", (e) => { if (e.target === modal) modal.hidden = true; });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { modal.hidden = true; } });
+
+// 点击场景
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let downAt = null;
+canvas.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+canvas.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  if (hit) hit.object.userData.pick();
+});
+
+// ---------- 打烊账本 ----------
+const ledgerWrap = document.getElementById("ledger-wrap"), ledger = document.getElementById("ledger");
+function closeShop() {
+  sim.closed = true;
+  const open = sessions.filter((s) => STATE_LABEL[s.state] && s.state !== "serving");
+  const waiting = open.filter((s) => s.state === "decision");
+  const rows = [
+    ["今天来客（新开会话）", `${today.opened} 位`],
+    ["出品（已验收归档）", `${today.archived.length} 杯`],
+    ["打回重做", `${today.reworks} 次`],
+    ["卡住后放弃", `${today.abandoned} 单`],
+    ["还没做完、明天继续", `${open.length} 单`],
+    ["其中还在等你拿主意", `${waiting.length} 单`],
+  ];
+  const lw = today.longestWait, pr = today.priciest;
+  ledger.innerHTML = `<h2>打烊账本</h2><div class="sub">第 ${sim.day} 天 · 09:00–${fmtClock(sim.now)}</div>
+    <table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table>
+    ${lw ? `<h4>今天让人等最久的一单</h4><div>「${lw.title}」等你决定 ${fmtDur(lw.min)}</div>` : ""}
+    ${pr ? `<h4>今天最贵的一杯</h4><div>「${pr.title}」${fmtTok(pr.tokens)} token</div>` : ""}
+    ${waiting.length ? `<h4>明早先处理</h4><div>${waiting.map((s) => `「${s.title}」（${PROJECTS[s.project].name}）`).join("、")}</div>` : ""}
+    <h4>今日出品</h4><div class="cups">${today.archived.map((s) => `<div>${PROJECTS[s.project].name} · ${s.title}<br><span>${traitsOf(s).slice(1).join("；") || "普通的一杯"}</span></div>`).join("") || "<div>今天没有出品</div>"}</div>
+    <div class="act"><button class="primary" id="next-day">明天再开门</button></div>`;
+  ledgerWrap.hidden = false;
+  document.getElementById("next-day").onclick = () => {
+    ledgerWrap.hidden = true;
+    sim.day++; sim.now = 540; sim.closed = false;
+    sim.nextSpawn = [rand(0, 15), rand(10, 40), rand(25, 60)].map((v) => 540 + v);
+    newDay();
+  };
+}
+document.getElementById("close-shop").onclick = closeShop;
+
+// 速度
+const speedEl = document.getElementById("speed");
+speedEl.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  sim.speed = +b.dataset.s;
+  speedEl.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+});
+
+// 调试钩子
+window.__debug = {
+  renderer,
+  sim, sessions, shelves, openCard, closeShop, camera, controls,
+  jumpTo(hhmm) { const [h, m] = hhmm.split(":").map(Number); const target = h * 60 + m; while (sim.now < Math.min(target, 1139)) { sim.now += 1; tick(1); } },
+  ffwd(min) { for (let i = 0; i < min; i++) { sim.now += 1; tick(1); } },
+};
+
+// ---------- 主循环 ----------
+const clock = new THREE.Clock();
+let t = 0, uiClock = 0;
+let lastFrame = 0, shadowT = 0;
+function loop(now = 0) {
+  requestAnimationFrame(loop);
+  if (now - lastFrame < FRAME_MS - 2) return;
+  lastFrame = now;
+  const dt = Math.min(clock.getDelta(), 0.05);
+  t += dt;
+  if (!sim.closed && sim.speed > 0) {
+    const dm = dt * sim.speed;
+    sim.now += dm;
+    tick(dm);
+    if (sim.now >= 1140) { sim.now = 1140; closeShop(); }
+  }
+  const animDt = dt * Math.max(1, Math.min(sim.speed, 4));
+  runTweens(dt * Math.max(1, Math.min(sim.speed, 3)));
+  for (const s of sessions) if (s.state !== "archived" || s.customer.path.length) s.customer.update(animDt, t);
+  baristas.flat().forEach((a) => a.update(dt, t));
+  syncVisuals(t);
+  layoutCounter();
+  uiClock -= dt;
+  if (uiClock <= 0) {
+    uiClock = 0.3;
+    renderPanel(); renderStats();
+    document.getElementById("clock").textContent = fmtClock(sim.now);
+    document.getElementById("day").textContent = `第 ${sim.day} 天`;
+  }
+  controls.update();
+  shadowT -= dt;
+  if (shadowT <= 0) { renderer.shadowMap.needsUpdate = true; shadowT = 0.2; }
+  renderer.render(scene, camera);
+  updateLabels();
+}
+loop();
+</script>
+</body>
+</html>

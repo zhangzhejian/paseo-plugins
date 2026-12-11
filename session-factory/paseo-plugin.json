@@ -1,0 +1,8 @@
+{
+  "id": "session-factory",
+  "name": "会话工厂",
+  "description": "把每个会话画成一条流水线：子 agent 是工人，等你决定时停线亮灯，交付后在验收台等你签收。",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}
