@@ -3,7 +3,7 @@ import type {ReplyApi} from './reply-api';
 import {DecisionBrief} from './decision-context';
 import {useWorkViews,ArrangementControls,Chip,FilterPanel,SavedViews,ViewNotices,viewModes,type PreferenceApi} from './work-views';
 import {scopeTasks,visibleTasks,groupOf,defaultFilter,deferred,type ViewFilter} from '../shared/views';
-import {useEffect,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
 import {FusionHome,type LiveTokenSource} from './overview';
 import {HostFilter,SearchFilter,SyncControl,SyncPanel,ViewTabs} from './top-bar';
@@ -97,6 +97,16 @@ function Detail({task,latest,p,onSave,onClose,openAgent,openLink,onDirty,preview
   </View>;
 }
 export type Layout='home'|'list';
+const BucketButton=memo(function BucketButton({bucket,p,wide,active,number,onShow}:{
+  bucket:Bucket|'all';p:Palette;wide:boolean;active:boolean;number:number;onShow:(bucket:Bucket|'all')=>void
+}){
+    const c=bucket==='all'?{color:p.accent,bg:p.tint}:tone(bucket,p);
+    const label=bucket==='all'?'全部状态':labels[bucket];
+    return <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${number}`} accessibilityState={{selected:active}} onPress={()=>onShow(bucket)} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:10,paddingVertical:wide?8:7,borderRadius:8,backgroundColor:active?c.bg:pressed?p.bg:wide?'transparent':p.panel,borderWidth:wide?0:1,borderColor:active?c.color:p.line,opacity:number||active?1:.6})}>
+      {bucket==='all'?<Text style={{color:c.color,fontSize:13,width:16,textAlign:'center'}}>▤</Text>:number>0?<StatusMotion bucket={bucket} color={c.color}/>:<Text style={{color:c.color,fontSize:13,width:16,textAlign:'center'}}>{tones[bucket].icon}</Text>}<Text style={{color:active?c.color:p.ink,fontSize:13,fontWeight:active?'700':'500',flexGrow:wide?1:0}}>{label}</Text><CountMotion value={number}><Text style={{color:number?c.color:p.muted,fontSize:12,fontWeight:'700',fontVariant:['tabular-nums']}}>{number}</Text></CountMotion>
+    </Pressable>;
+});
+
 export function BoardView(props:BoardProps){return <MotionProvider enabled={props.syncState!=='paused'}><BoardContent {...props}/></MotionProvider>;}
 function BoardContent(props:BoardProps){
   const {board,loading,error,palette:p,refresh,save,openAgent,openLink}=props;
@@ -107,15 +117,20 @@ function BoardContent(props:BoardProps){
   const [now,setNow]=useState(Date.now);useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
   const {host:hostFilter,bucket:filter,query}=work.filter;
   const updateFilter=(change:Partial<ViewFilter>)=>work.setFilter(f=>({...f,...change}));
-  const setHostFilter=(host:string)=>updateFilter({host}),setFilter=(bucket:Bucket|'all')=>updateFilter({bucket}),setQuery=(query:string)=>updateFilter({query});
+  const setHostFilter=(host:string)=>updateFilter({host}),setQuery=(query:string)=>updateFilter({query});
   const [selected,setSelected]=useState<Task|null>(null),[filtersOpen,setFiltersOpen]=useState(false);
   // The fusion command deck is the home page: every visit starts there; other views are a tab away.
   const [layout,setLayout]=useState<Layout>(props.initialLayout??'home');
+  const setFilter=work.setFilter;
+  const showBucket=useCallback((bucket:Bucket|'all')=>{
+    setFilter(f=>({...f,bucket}));
+    setLayout('list');
+  },[setFilter]);
   const {width}=useWindowDimensions(),wide=width>=1100;
   const openRequest=useRef(0),wideRef=useRef(wide);wideRef.current=wide;
   const hostOptions=board?.hosts??[];
   const viewTitle=({inbox:'收件箱',needs:'现在需要我',focus:'本次专注',later:'稍后处理',everything:'全部记录'})[work.filter.mode];
-  const all=scopeTasks(board?.tasks??[],work.filter,work.prefs.arrangements,now),tasks=visibleTasks(all,work.filter);
+  const all=scopeTasks(board?.tasks??[],work.filter,work.prefs.arrangements,now),tasks=layout==='home'?[]:visibleTasks(all,work.filter);
   // The latest open request wins; an automatic pick is dropped if the window has narrowed meanwhile.
   async function select(t:Task,auto=false){if(t.stale){setDetailError('数据尚未核实（缓存更新、离线或读取失败），同步成功后再打开详情');return;}const request=++openRequest.current;autoSelected.current=auto;setOpening(true);setDetailError('');try{const next=props.detail?await props.detail(t.id,t.hostId):t;if(request!==openRequest.current||auto&&!wideRef.current)return;setDirty(false);currentDetail.current=next;setSelected(next);}catch(e){if(request===openRequest.current)setDetailError(String(e));}finally{if(request===openRequest.current)setOpening(false);}}
   async function saveDetail(task:Task,annotation:Annotation){savingDetail.current=true;try{const next=await save(task,annotation);currentDetail.current=next;return next;}finally{savingDetail.current=false;}}
@@ -135,18 +150,24 @@ function BoardContent(props:BoardProps){
   const [statusOpen,setStatusOpen]=useState(false);
   const head=tasks.find(t=>!t.stale);
   useEffect(()=>{if(!wide||layout!=='list'||selected||opening||!head||tried.current===taskKey(head))return;tried.current=taskKey(head);void select(head,true);},[wide,layout,selected,opening,head&&taskKey(head)]);
-  // An automatic pick must not turn into a full-screen detail when the window narrows.
-  useEffect(()=>{if(!wide&&autoSelected.current&&!dirty){autoSelected.current=false;tried.current='';setSelected(null);}},[wide,dirty]);
+  // 窄屏不应先闪出宽屏自动选中的任务，也不能让指挥舱背后的旧详情盖住下次跳转。
+  useEffect(()=>{
+    if(wide||dirty||(!autoSelected.current&&layout!=='home'))return;
+    ++openRequest.current;
+    ++detailRequest.current;
+    autoSelected.current=false;
+    tried.current='';
+    setOpening(false);
+    setSelected(null);
+  },[wide,layout,dirty]);
   const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} onNext={nextTask?()=>void select(nextTask):undefined} position={index>=0?`${index+1} / ${tasks.length}`:''} arrangement={<ArrangementControls task={latestSelected??selected} work={work} p={p} now={now}/>} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onSave={saveDetail} onDirty={setDirty} onClose={wide?undefined:()=>setSelected(null)} openAgent={openAgent} openLink={openLink}/>:null;
-  if(selected&&!wide)return <ScrollView style={{flex:1,backgroundColor:p.bg}} contentContainerStyle={{padding:12}} keyboardShouldPersistTaps="handled">{detailPane}</ScrollView>;
-  const count=(bucket:Bucket)=>all.filter(t=>t.bucket===bucket).length;
-  const nav=(bucket:Bucket|'all')=>{
-    const c=bucket==='all'?{color:p.accent,bg:p.tint}:tone(bucket,p);
-    const active=filter===bucket,number=bucket==='all'?visibleTasks(all,{...work.filter,bucket:'all'}).length:count(bucket),label=bucket==='all'?'全部状态':labels[bucket];
-    return <Pressable key={bucket} accessibilityRole="button" accessibilityLabel={`${label} ${number}`} accessibilityState={{selected:active}} onPress={()=>{setFilter(bucket);setLayout('list');}} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:10,paddingVertical:wide?8:7,borderRadius:8,backgroundColor:active?c.bg:pressed?p.bg:wide?'transparent':p.panel,borderWidth:wide?0:1,borderColor:active?c.color:p.line,opacity:number||active?1:.6})}>
-      {bucket==='all'?<Text style={{color:c.color,fontSize:13,width:16,textAlign:'center'}}>▤</Text>:number>0?<StatusMotion bucket={bucket} color={c.color}/>:<Text style={{color:c.color,fontSize:13,width:16,textAlign:'center'}}>{tones[bucket].icon}</Text>}<Text style={{color:active?c.color:p.ink,fontSize:13,fontWeight:active?'700':'500',flexGrow:wide?1:0}}>{label}</Text><CountMotion value={number}><Text style={{color:number?c.color:p.muted,fontSize:12,fontWeight:'700',fontVariant:['tabular-nums']}}>{number}</Text></CountMotion>
-    </Pressable>;
-  };
+  if(selected&&!wide&&(dirty||layout!=='home'&&!autoSelected.current))return <ScrollView style={{flex:1,backgroundColor:p.bg}} contentContainerStyle={{padding:12}} keyboardShouldPersistTaps="handled">{detailPane}</ScrollView>;
+  // 侧栏只需要各状态的数量，不为「全部状态」额外排序整份列表。
+  const counts=new Map<Bucket,number>();
+  for(const task of all)counts.set(task.bucket,(counts.get(task.bucket)??0)+1);
+  const total=all.length-(work.filter.mode==='everything'?0:(counts.get('accepted')??0));
+  const nav=(bucket:Bucket|'all')=><BucketButton key={bucket} bucket={bucket} p={p} wide={wide}
+    active={filter===bucket} number={bucket==='all'?total:counts.get(bucket)??0} onShow={showBucket}/>;
   const modeItem=([mode,text]:readonly [ViewFilter['mode'],string])=>{const active=work.filter.mode===mode,onPress=()=>{updateFilter({mode,bucket:'all'});setLayout('list');};
     return wide?<Pressable key={mode} accessibilityRole="button" accessibilityLabel={text} accessibilityState={{selected:active}} onPress={onPress} style={({pressed})=>({paddingHorizontal:10,paddingVertical:8,borderRadius:8,backgroundColor:active?p.tint:pressed?p.bg:'transparent'})}><Text style={{color:active?p.accent:p.ink,fontSize:13,fontWeight:active?'700':'500'}}>{text}</Text></Pressable>:<Chip key={mode} text={text} p={p} active={active} onPress={onPress}/>;};
   const dashboard=layout==='home';

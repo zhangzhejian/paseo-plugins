@@ -1,30 +1,100 @@
+// Run the same production preview before and after, using a dedicated browser-lease.
+// WORKBENCH_CDP=... WORKBENCH_PREVIEW_URL=http://127.0.0.1:5196 CPU=4 LABEL=before node scripts/cockpit-perf.mjs
 import {chromium} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
-if(!process.env.WORKBENCH_CDP)throw Error('先申请独立 browser-lease');
-const browser=await chromium.connectOverCDP(process.env.WORKBENCH_CDP);
-for(const old of browser.contexts()[0].pages())await old.close();
-const out=process.env.WORKBENCH_ARTIFACTS||'artifacts/performance';await mkdir(out,{recursive:true});
-const page=await browser.contexts()[0].newPage();
-await page.setViewportSize({width:Number(process.env.WIDTH||1440),height:Number(process.env.HEIGHT||1100)});
-await page.goto(process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5196/?busy');
-await page.getByRole('tab',{name:'首页视图',exact:true}).click();
-await page.getByRole('button',{name:'设计预览需要你处理 12',exact:true}).waitFor();
-const cdp=await page.context().newCDPSession(page);await cdp.send('Performance.enable');
-if(process.env.CPU)await cdp.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.CPU)});
-await page.evaluate(v=>window.__perfPointer=v,!!process.env.POINTER);
-const results=[];
-const scenarios=process.env.DIAG?[
- ['baseline',''],['no-border','.ck-edge i,[data-testid="ck-hero"]::before,[data-testid="ck-panel"]::before,[data-testid^="ck-callout"]::before{animation:none!important}'],['no-svg','.ck-core svg *{animation:none!important}'],['scoped-pointer','@property --mx{syntax:"<length-percentage>";inherits:false;initial-value:72%}@property --my{syntax:"<length-percentage>";inherits:false;initial-value:160px}#gallery-fusion::before{--mx:inherit;--my:inherit}']
-]:[['normal','']];
-for(const [name,css] of scenarios){
- const style=await page.addStyleTag({content:css||"/* baseline */"});await page.waitForTimeout(2000);
- for(let run=0;run<(process.env.DIAG?1:3);run++){
- const before=Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
- const frames=await page.evaluate(()=>new Promise(resolve=>{let start=0,last=0,gaps=[];function tick(t){if(window.__perfPointer){const root=document.getElementById('gallery-fusion');root.dispatchEvent(new PointerEvent('pointermove',{clientX:720+300*Math.sin(t/800),clientY:400+150*Math.cos(t/800),bubbles:true}));}if(!start)start=t;if(last)gaps.push(t-last);last=t;if(t-start<6000)requestAnimationFrame(tick);else resolve({frames:gaps.length,over25:gaps.filter(x=>x>25).length,mean:gaps.reduce((a,b)=>a+b,0)/gaps.length,max:Math.max(...gaps)});}requestAnimationFrame(tick);}));
- const after=Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
- results.push({name,run,...frames,...Object.fromEntries(['TaskDuration','ScriptDuration','LayoutDuration','RecalcStyleDuration','LayoutCount','RecalcStyleCount'].map(k=>[k,after[k]-before[k]]))});
+import assert from 'node:assert/strict';
+const env=process.env;
+if(!env.WORKBENCH_CDP)throw Error('先申请独立 browser-lease');
+const browser=await chromium.connectOverCDP(env.WORKBENCH_CDP);
+const large=env.LARGE==='1';
+// 大样本仅使用独立临时上下文的预览缓存。
+const context=large?await browser.newContext():browser.contexts()[0];
+const page=await context.newPage();
+const out=env.WORKBENCH_ARTIFACTS||'artifacts/performance',label=env.LABEL||'measure';
+const url=new URL(large?'/?home&dark':'/?busy&home&dark',env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5196').href;
+const width=Number(env.WIDTH||1600),height=Number(env.HEIGHT||1100),dpr=Number(env.DPR||2);
+const cpu=Number(env.CPU||1),ms=Number(env.MS||3000),runs=Number(env.RUNS||3);
+try{
+ await mkdir(out,{recursive:true});
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:dpr,mobile:false});
+ await cdp.send('Performance.enable');
+ const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+ if(large){
+  const {tsImport}=await import('tsx/esm/api');
+  const {busyFixture}=await tsImport('../preview/fixtures.ts',import.meta.url);
+  const board=busyFixture();
+  board.tasks=Array.from({length:5},(_,copy)=>board.tasks.map((t,i)=>{
+   const host=board.hosts[i%3];
+   return {...t,id:copy?t.id+'-'+copy:t.id,hostId:host.id,hostLabel:host.label,project:t.project+'-'+copy};
+  })).flat();
+  await page.addInitScript(data=>localStorage.setItem('workbench-context-preview',data),JSON.stringify(board));
  }
- await style.evaluate(e=>e.remove());
-}
-await page.screenshot({path:`${out}/${process.env.LABEL||'measure'}.png`});
-await writeFile(`${out}/${process.env.LABEL||'measure'}.json`,JSON.stringify(results,null,2));console.log(JSON.stringify(results,null,2));await page.close();await browser.close();
+ await page.goto(url);
+ await page.getByRole('button',{name:large?'设计预览需要你处理 60':'设计预览需要你处理 12',exact:true}).waitFor();
+ await page.locator('.ck-stars[data-running=true]').waitFor();
+ await page.waitForTimeout(2200);
+ await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
+ const edgeArea=await page.locator('.ck-edge i').evaluateAll(els=>els.reduce((sum,el)=>sum+el.offsetWidth*el.offsetHeight,0));
+ const results=[];
+ const modes=(env.MODES||'idle,pointer,scroll,live,bottom').split(',');
+ for(const mode of modes)assert.ok(['idle','pointer','scroll','live','bottom'].includes(mode),'Unknown mode: '+mode);
+ for(let run=1;run<=runs;run++)for(const mode of modes){
+  await page.locator('#gallery-fusion').evaluate((root,mode)=>{
+   let scroll=root.parentElement;
+   while(scroll&&!['auto','scroll'].includes(getComputedStyle(scroll).overflowY))scroll=scroll.parentElement;
+   scroll.scrollTop=mode==='bottom'?scroll.scrollHeight:0;
+  },mode);
+  await page.waitForTimeout(400);
+  const trace=[];
+  const collect=e=>trace.push(...e.value);
+  cdp.on('Tracing.dataCollected',collect);
+  await cdp.send('Tracing.start',{categories:'devtools.timeline',transferMode:'ReportEvents'});
+  const before=await metrics();
+  const frames=await page.evaluate(async({mode,ms})=>{
+   const root=document.getElementById('gallery-fusion');
+   let scroll=root.parentElement;
+   while(scroll&&!['auto','scroll'].includes(getComputedStyle(scroll).overflowY))scroll=scroll.parentElement;
+   const travel=scroll.scrollHeight-scroll.clientHeight;
+   if(!travel)throw Error('No scroll range');
+   const hero=root.querySelector('[data-testid=ck-hero]');
+   const heroRunning=hero.getAnimations({subtree:true}).filter(a=>a.playState==='running').length;
+   const hidden=hero.getBoundingClientRect().bottom<=scroll.getBoundingClientRect().top;
+   if(mode==='bottom'&&!hidden)throw Error('Use a shorter viewport so the hero is fully offscreen');
+   const gaps=[];
+   let start,last,updates=0;
+   await new Promise((resolve,reject)=>{
+    function tick(t){
+     if(!root.isConnected||document.hidden)return reject(Error('View hidden or replaced'));
+     start??=t;
+     if(last)gaps.push(t-last);
+     last=t;
+     const dt=t-start;
+     if(dt>=ms)return resolve();
+     if(mode==='pointer')root.dispatchEvent(new PointerEvent('pointermove',{clientX:innerWidth*(.5+.3*Math.sin(dt/300)),clientY:440+150*Math.cos(dt/300),bubbles:true}));
+     if(mode==='scroll')scroll.scrollTop=travel*(1-Math.cos(2*Math.PI*dt/ms))/2;
+     if(mode==='live'&&dt>=updates*100)window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'busy-28',patch:{title:'Live update '+updates++}}}));
+     requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+   });
+   if(mode==='scroll')scroll.scrollTop=0;
+   if(mode==='live'){
+    const title='Live update '+(updates-1);
+    if(!root.querySelector('[data-testid=ck-row-0]').textContent.includes(title)||!root.querySelector('.ck-ticker').textContent.includes(title))throw Error('Missed task updates');
+   }
+   return {heroRunning,frames:gaps.length,fps:+(gaps.length*1000/(last-start)).toFixed(1),over25:gaps.filter(g=>g>25).length,max:+Math.max(...gaps).toFixed(1),updates};
+  },{mode,ms});
+  const after=await metrics();
+  const done=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
+  await cdp.send('Tracing.end');await done;cdp.off('Tracing.dataCollected',collect);
+  const delta=k=>+((after[k]-before[k])*1000).toFixed(2);
+  const styleElements=trace.filter(e=>e.name==='UpdateLayoutTree').reduce((s,e)=>s+(e.args?.elementCount||0),0);
+  const paints=trace.filter(e=>e.name==='Paint'&&e.ph==='X');
+  results.push({mode,run,...frames,styleElements,paints:paints.length,paintMs:+(paints.reduce((sum,e)=>sum+e.dur,0)/1000).toFixed(2),taskMs:delta('TaskDuration'),styleMs:delta('RecalcStyleDuration'),layoutMs:delta('LayoutDuration')});
+  console.log(JSON.stringify(results.at(-1)));
+ }
+ assert.ok(await page.locator('.ck-core').isVisible());
+ await page.screenshot({path:out+'/'+label+'.png'});
+ await writeFile(out+'/'+label+'.json',JSON.stringify({url,browser:browser.version(),width,height,dpr,cpu,ms,tasks:large?180:36,edgeArea,results},null,2));
+}finally{await page.close();if(large)await context.close();await browser.close();}
