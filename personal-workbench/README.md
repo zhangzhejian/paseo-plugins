@@ -1,3 +1,30 @@
+## 指挥舱刷新和闪屏（2026-12-16）
+
+鼠标移动时只移动固定大小的光斑和核心。流光边框改用两条 1px 光带，恢复动效时不再重播入场动画。窗口缩小后再放大，星图复用原来的星点。屏外面板、滚动队列和项目卡暂停装饰动画，数据照常刷新。手动暂停和系统减少动态效果的设置仍然优先。
+
+单条任务更新时，复用内容没变的主面板、项目卡、任务行和状态按钮。实时输出保留今日估价，跳过页面没有展示的七天历史快照。远端会话按主机合并进度，首条立即显示，后续进度最多等 100ms，完成时直接显示完整列表。中断时保留已读结果，取消后停止更新。
+
+### 验证方式
+
+用 browser-lease 取得独立浏览器并设置 `WORKBENCH_CDP`。基线与待测版使用相同的新版测量脚本，分别设置 `WORKBENCH_ARTIFACTS` 存放结果。大样本在隔离的预览数据中模拟 3 台主机各 60 条任务。
+
+```sh
+npm run build:preview -- --outDir artifacts/cockpit-preview
+node_modules/.bin/vite preview --outDir artifacts/cockpit-preview --host 127.0.0.1 --port 5196 --strictPort
+# 在另一终端对运行中的预览服务执行
+export WORKBENCH_PREVIEW_URL=http://127.0.0.1:5196
+CPU=4 LARGE=1 MODES=live,bottom LABEL=large node scripts/cockpit-perf.mjs
+CPU=4 MODES=live,bottom,scroll,idle,pointer LABEL=normal node scripts/cockpit-perf.mjs
+npm run test:home
+node scripts/flash-check.mjs
+```
+
+### 预览结果
+
+与 `414b3f7` 对比，180 条模拟任务、每秒刷新队首标题 10 次时，帧率中位数从 42.4 提升到 60 FPS，三轮超过 25ms 的慢帧从 109 帧降到 1 帧。每轮都核对了任务行与滚动队列的最终标题。滚到底部后，屏外主面板运行的动画从 206 个降到 0 个，每轮主线程耗时中位数从 1920ms 降到 695ms。
+
+环境为无界面 Chrome 159.0.8154.60 的生产构建预览，1600×1100、DPR 2、CPU 限速 4 倍，每个场景三轮，每轮 3 秒。帧率按 `requestAnimationFrame` 的回调间隔计算。闪屏检查覆盖连续刷新、鼠标移动、暂停再恢复、插入任务和缩放窗口，抽样没有发现标题闪变或卡片消失。预览结果不能代表桌面窗口的实际显示帧率，也不能排除未采到的闪烁。
+
 ## 首页指挥舱：动效改为纯合成（2026-12-08）
 
 用户反馈打开首页就卡、帧率低。排查确认不是迁移漏改动，原因是首页几十个循环动效中有十几个每帧都要主线程重绘：背景位置、描边虚线偏移、阴影动画，SVG 内部元素的旋转和缩放，每帧重画的星流画布，以及大面积 `filter: blur` 和整页混合模式。图表末端的脉冲点（SVG `transform-box`）还会每帧触发布局。
