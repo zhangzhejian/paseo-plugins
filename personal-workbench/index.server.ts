@@ -1,3 +1,5 @@
+import {registerProd} from './server/prod';
+import {registerInbox} from './server/inbox';
 import {ReplyLedgerStore} from './server/reply-ledger';
 import {replyReceiptReadRpc,replyReceiptClaimRpc,replyReceiptSentRpc} from './shared/rpc';
 import {PreferencesStore} from './server/preferences';
@@ -14,6 +16,8 @@ import {LiveChanges} from './server/live';
 export default function contribute(server:PluginServerContext){
   const configured=process.env.PASEO_HOME;
   const home=configured?.startsWith('~/')?join(homedir(),configured.slice(2)):configured&&isAbsolute(configured)?configured:join(homedir(),'.paseo');
+  registerInbox(server,join(home,'plugin-data','personal-workbench','inbox-reviews.json'));
+  registerProd(server,home);
   const closeTokens=registerTokens(server,home);
   const store=new Store(join(home,'plugin-data','personal-workbench','reviews.json'));
   const service=new Service(store),remote=new RemoteRecords(store);
