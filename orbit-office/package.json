@@ -1,0 +1,34 @@
+{
+  "name": "orbit-office",
+  "private": true,
+  "version": "1.0.0",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.client.tsx",
+    "client/",
+    "THREE-LICENSE.txt"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "build:plugin": "npm run build && npm run typecheck",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@getpaseo/client": "https://registry.npmjs.org/@getpaseo/client/-/client-0.22.4.tgz",
+    "@getpaseo/plugin": "https://registry.npmjs.org/@getpaseo/plugin/-/plugin-0.22.4.tgz",
+    "@getpaseo/protocol": "https://registry.npmjs.org/@getpaseo/protocol/-/protocol-0.22.4.tgz",
+    "@getpaseo/relay": "https://registry.npmjs.org/@getpaseo/relay/-/relay-0.22.4.tgz",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^20.9.0",
+    "@types/react": "~19.2.0",
+    "esbuild": "^0.27.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "three": "0.180.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  },
+  "type": "module"
+}
