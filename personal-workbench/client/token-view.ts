@@ -3,7 +3,9 @@ import type {DeviceTokens} from './use-tokens';
 
 /** 用量排行的几种分法。 */
 export type Rank='models'|'projects'|'sessions'|'sources'|'devices';
-export type RankRow={key:string;label:string;value:number;open?:{agentId:string;hostId:string}};
+export type RankRow={key:string;label:string;value:number;open?:{agentId:string;hostId:string};
+ /** 会话所在的设备。 */
+ device?:{id:string;label:string}};
 
 /** 本机日历上的某一天，和账本里的日期写法一致。 */
 export const dayOf=(at:number|Date)=>new Date(at).toLocaleDateString('en-CA');
@@ -29,7 +31,7 @@ export function usageOf(devices:DeviceTokens[],wanted:TokenRange,today=dayOf(Dat
   today:known.length?known.reduce((n,d)=>n+(liveOf(d)?.today.total??total(d.snapshot!.daily.find(x=>x.day===today)??emptyCounts())),0):null,
   ranks:{models:rows(models),projects:rows(projects),sources:rows(sources),
    // 每台设备只给出用量最高的 20 个，合并后也只有前 20 名是准的。
-   sessions:byValue(loaded.flatMap(d=>d.snapshot!.sessions.map(s=>({key:JSON.stringify([d.id,s.source,s.sessionId]),label:streamName(s),value:total(s),...(s.agentId&&(d.status==='ready'||d.status==='loading')?{open:{agentId:s.agentId,hostId:d.id}}:{})})))).slice(0,20),
+   sessions:byValue(loaded.flatMap(d=>d.snapshot!.sessions.map(s=>({key:JSON.stringify([d.id,s.source,s.sessionId]),label:streamName(s),value:total(s),device:{id:d.id,label:d.label},...(s.agentId&&(d.status==='ready'||d.status==='loading')?{open:{agentId:s.agentId,hostId:d.id}}:{})})))).slice(0,20),
    devices:byValue(loaded.map(d=>({key:d.id,label:d.label,value:total(d.snapshot!.totals)}))),
   } satisfies Record<Rank,RankRow[]>};
 }

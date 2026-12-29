@@ -17,6 +17,8 @@ export type OverviewProps={liveTokens?:TokenSource;tasks:Task[];hosts:HostView[]
  next?:Task;
  /** 只看一台设备时的设备 id；narrowed 表示还按项目、标签或搜索筛选过。 */
  host?:string;narrowed?:boolean;
+ /** 打开工作台的这台设备。 */
+ localHost?:string;
  /** 打开原会话。 */
  openAgent:(id:string,hostId?:string)=>void;
  onOpen:(t:Task)=>void;onShow:(scope:{kind?:Kind;host?:string;project?:string})=>void};

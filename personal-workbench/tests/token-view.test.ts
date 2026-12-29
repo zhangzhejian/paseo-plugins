@@ -35,7 +35,7 @@ test('今日：在线设备用实时值，离线设备只取账本里当天的�
 });
 test('排行：不同设备上编号相同的会话不合并；设备按用量排',()=>{
  const {ranks}=usageOf([local,remote],'30d');
- assert.deepEqual(ranks.sessions.slice(0,2).map(r=>[r.label,r.open?.hostId]),[['远程高用量任务','remote-a'],['本机高用量任务','local']]);
+ assert.deepEqual(ranks.sessions.slice(0,2).map(r=>[r.label,r.open?.hostId,r.device?.label]),[['远程高用量任务','remote-a','开发服务器'],['本机高用量任务','local','本机']]);
  assert.equal(new Set(ranks.sessions.map(r=>r.key)).size,ranks.sessions.length);
  assert.deepEqual(ranks.devices.map(r=>r.label),['开发服务器','本机']);
  assert.equal(ranks.sessions.length,18);

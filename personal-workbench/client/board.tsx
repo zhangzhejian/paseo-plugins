@@ -161,7 +161,7 @@ function BoardContent(props:BoardProps){
     </View>}
     <View style={{flex:1,minHeight:0,flexDirection:'row'}}>
       <ScrollView ref={main} testID="workbench-main" style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
-        {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
+        {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} localHost={props.localHost} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
           onShow={({kind,...to})=>{patch(to);show(kind??'all');}}/>:list}
       </ScrollView>
       {beside&&<View style={{flex:1.3,minWidth:0,borderLeftWidth:1,borderLeftColor:p.line}}>{detailPane??<View style={{flex:1,alignItems:'center',justifyContent:'center',padding:24}}><Text style={{color:p.muted,...type.body,textAlign:'center'}}>{opening?'正在读取会话…':'从左侧选择一个会话。'}</Text></View>}</View>}

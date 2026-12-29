@@ -23,7 +23,7 @@ type Counts=Record<Kind,number>;
 const empty=():Counts=>({needs:0,release:0,running:0,other:0});
 const sum=(c:Counts)=>kinds.reduce((n,k)=>n+c[k],0);
 
-export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,host,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){
+export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,host,localHost,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){
  const root=useRef<View>(null),[width,onWidth]=useOwnWidth(root),two=width>=900,wide=width>=620;
  const counts=empty(),projects=new Map<string,Counts>(),perHost=new Map<string,Counts>();
  for(const t of tasks){
@@ -74,7 +74,7 @@ export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,
    </View>
    <WaitMatrix value={total} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
   </View>
-  <TokenPanes source={liveTokens??none} host={host} narrowed={narrowed} width={width} openAgent={openSession} p={p}/>
+  <TokenPanes source={liveTokens??none} host={host} localHost={localHost} narrowed={narrowed} width={width} openAgent={openSession} p={p}/>
   {two&&devices?<View style={{flexDirection:'row'}}><View style={{flex:3,minWidth:0,borderRightWidth:1,borderRightColor:p.line}}>{projectTable}</View><View style={{flex:2,minWidth:0}}>{devices}</View></View>:<>{projectTable}{devices}</>}
  </View>;
 }

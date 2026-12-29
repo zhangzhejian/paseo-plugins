@@ -27,8 +27,9 @@ try{
  const all=(await names()).filter(t=>!/^[<\d.]+(%|万|亿)?$/.test(t));expect(all.slice(-5)).toEqual(['接口网关','实验仓库','临时目录','其他','收起']);await b('收起').click();await expect(b('展开全部 11 项')).toBeVisible();expect((await ranking.boundingBox()).height).toBe(folded);checks.push('排行可展开到全部；汇总行和临时目录有名称，“其他”放在最后');
  await pick('设备').click();await expect(ranking).toContainText(/开发服务器66\.7%/);
  await pick('会话').click();await page.evaluate(()=>window.addEventListener('workbench:navigation',e=>{window.__navigation=e.detail;}));
- await ranking.getByRole('button',{name:'打开会话：远程高用量任务',exact:true}).click();expect(await page.evaluate(()=>window.__navigation)).toEqual({agentId:'same-id',serverId:'remote-a'});
- await expect(ranking.getByRole('button',{name:/Codex 会话/})).toHaveCount(0);await expect(ranking.getByText(/Codex 会话/).first()).toBeVisible();checks.push('排行可按模型、项目、会话、来源、设备看；会话在它所在的设备上打开');
+ await ranking.getByRole('button',{name:'打开会话：远程高用量任务，在 开发服务器 上',exact:true}).click();expect(await page.evaluate(()=>window.__navigation)).toEqual({agentId:'same-id',serverId:'remote-a'});
+ await expect(ranking.getByText('开发服务器',{exact:true}).first()).toBeVisible();await expect(ranking.getByRole('button',{name:'打开会话：本机高用量任务',exact:true})).toBeVisible();await expect(panes.getByRole('button',{name:'打开会话：模拟输出中的会话，在 开发服务器 上',exact:true})).toBeVisible();
+ await expect(ranking.getByRole('button',{name:/Codex 会话/})).toHaveCount(0);await expect(ranking.getByText(/Codex 会话/).first()).toBeVisible();checks.push('排行可按模型、项目、会话、来源、设备看；会话在它所在的设备上打开，只有别的设备上的才写设备名');
 
  // 切走再回来：停止读取，选择和上次的数还在，第一帧不能先空一下。
  await tab('在等你').click();await page.waitForTimeout(300);const idle=await reads();await page.waitForTimeout(5600);expect(await reads(),'离开指挥舱后仍在读取').toBe(idle);
@@ -37,7 +38,7 @@ try{
  await page.getByRole('button',{name:'统一待办页面',exact:true}).click();await page.waitForTimeout(300);const hidden=await reads();await page.waitForTimeout(5600);expect(await reads(),'切到统一待办后仍在读取').toBe(hidden);
  await page.getByRole('button',{name:'工作收件箱页面',exact:true}).click();await expect.poll(reads).toBeGreaterThan(hidden);checks.push('看不见时不读取；回来时先显示上次的数，再更新');
 
- await status('remote-a','offline');await speed(10);await tile('近 7 天','210\\.0万');await expect(notes).toContainText(/开发服务器：离线，用量停在 \d\d:\d\d/);await expect(ranking.getByRole('button',{name:'打开会话：远程高用量任务',exact:true})).toHaveCount(0);checks.push('离线设备保留用量并写明时间，不计入流速，会话不能点开');
+ await status('remote-a','offline');await speed(10);await tile('近 7 天','210\\.0万');await expect(notes).toContainText(/开发服务器：离线，用量停在 \d\d:\d\d/);await expect(ranking.getByRole('button',{name:'打开会话：远程高用量任务，在 开发服务器 上',exact:true})).toHaveCount(0);checks.push('离线设备保留用量并写明时间，不计入流速，会话不能点开');
  await status('remote-a','online');await speed(30);
  await b('筛选').click();await page.getByTestId('filter-panel').getByRole('button',{name:/^开发服务器 · /}).click();await speed(20);await tile('今日','20\\.0万');await expect(pick('设备')).toHaveCount(0);await b('清除筛选').click();await speed(30);
  const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('本机');await expect(usage).toContainText('全部项目');await speed(30);await search.fill('');checks.push('设备筛选对 Token 生效；按项目或搜索筛选时写明是全部项目');

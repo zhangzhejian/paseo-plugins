@@ -2,7 +2,7 @@ import {memo,useRef,useState,type ReactNode} from 'react';
 import {Pressable,Text,View} from 'react-native';
 import {combineCost,combineLive,costNote,streamName,total,usd,type TokenRange} from '../shared/tokens';
 import {fmt,type TokenSource} from './overview';
-import {dayOf,gapsOf,liveOf,usageOf,type Rank} from './token-view';
+import {dayOf,gapsOf,liveOf,usageOf,type Rank,type RankRow} from './token-view';
 import {alpha,tone,type,web,type Palette} from './theme';
 import {Button,Pane,Segmented,Stack,useInView,useOwnWidth,type Press} from './ui';
 
@@ -34,9 +34,11 @@ function Throughput({values,start,minutes,p}:{values:number[];start:number;minut
 }
 
 /** 指挥舱里的 Token：左边是现在的流速，右边是一段时间的用量和排行。只在看得见时读取。 */
-export const TokenPanes=memo(function TokenPanes({source,host,narrowed,width,openAgent,p}:{source:TokenSource;
+export const TokenPanes=memo(function TokenPanes({source,host,localHost,narrowed,width,openAgent,p}:{source:TokenSource;
  /** 只看一台设备时的设备 id。 */
  host?:string;
+ /** 打开工作台的这台设备；和会话清单一样，只有别的设备上的会话才写设备名。 */
+ localHost?:string;
  /** 指挥舱正按项目、标签或搜索筛选；Token 只能按设备筛选。 */
  narrowed:boolean;width:number;openAgent:(id:string,hostId:string)=>void;p:Palette}){
  const root=useRef<View>(null),seen=useInView(root),[choice,setChoice]=useState(last),[open,setOpen]=useState(false),pick=(change:Partial<Choice>)=>setChoice(last={...last,...change});
@@ -46,11 +48,12 @@ export const TokenPanes=memo(function TokenPanes({source,host,narrowed,width,ope
  const minutes=any?Math.min(...ready.map(d=>d.live.output.length))/6:choice.minutes,live=combineLive(ready.map(d=>d.live),minutes as 30|60);
  const late=ready.some(d=>Date.now()-Date.parse(d.at??'')>15_000),cost=combineCost(ready),unpriced=costNote(cost,fmt),arrived=live.arrivalOutput.reduce((a,b)=>a+b,0);
  const usage=usageOf(devices,choice.range),{totals,daily,days}=usage,sum=total(totals),read=totals.input+totals.cacheRead+totals.cacheWrite,has=usage.loaded>0,today=dayOf(Date.now());
- const lines=width>=660?4:3,streams=ready.flatMap(d=>d.live.agents.filter(a=>a.outputPerSec>0).map(a=>({key:JSON.stringify([d.id,a.source,a.sessionId]),label:streamName(a),value:a.outputPerSec,open:a.agentId?{agentId:a.agentId,hostId:d.id}:undefined}))).sort((a,b)=>b.value-a.value).slice(0,lines);
+ const lines=width>=660?4:3,streams=ready.flatMap(d=>d.live.agents.filter(a=>a.outputPerSec>0).map(a=>({key:JSON.stringify([d.id,a.source,a.sessionId]),label:streamName(a),value:a.outputPerSec,device:{id:d.id,label:d.label},open:a.agentId?{agentId:a.agentId,hostId:d.id}:undefined}))).sort((a,b)=>b.value-a.value).slice(0,lines);
  const small={...type.code,color:p.muted},meta={...type.meta,color:p.muted},scope=narrowed?'全部项目':'',day=(text:string)=>text===today?'今天':text.slice(5);
- const row=(key:string,label:string,open:{agentId:string;hostId:string}|undefined,children:ReactNode)=>{
-  const body=<><Text numberOfLines={1} style={{flex:1,minWidth:0,color:p.ink,fontSize:13,lineHeight:18}}>{label}</Text>{children}</>,style={flexDirection:'row',alignItems:'center',gap:12,height:28,paddingHorizontal:8,marginHorizontal:-8,borderRadius:5} as const;
-  return open?<Pressable key={key} accessibilityRole="button" accessibilityLabel={`打开会话：${label}`} onPress={()=>openAgent(open.agentId,open.hostId)} style={({pressed,hovered}:Press)=>({...style,backgroundColor:pressed||hovered?p.panel:'transparent'})}>{body}</Pressable>:<View key={key} style={style}>{body}</View>;
+ const row=({key,label,open,device}:Omit<RankRow,'value'>,children:ReactNode,roomy=true)=>{
+  const away=device&&devices.length>1&&device.id!==localHost?device.label:'';
+  const body=<><View style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:8}}><Text numberOfLines={1} style={{flexShrink:1,minWidth:0,color:p.ink,fontSize:13,lineHeight:18}}>{label}</Text>{!!away&&roomy&&<Text numberOfLines={1} style={{...meta,flexShrink:0,maxWidth:'40%'}}>{away}</Text>}</View>{children}</>,style={flexDirection:'row',alignItems:'center',gap:12,height:28,paddingHorizontal:8,marginHorizontal:-8,borderRadius:5} as const;
+  return open?<Pressable key={key} accessibilityRole="button" accessibilityLabel={`打开会话：${label}${away&&`，在 ${away} 上`}`} onPress={()=>openAgent(open.agentId,open.hostId)} style={({pressed,hovered}:Press)=>({...style,backgroundColor:pressed||hovered?p.panel:'transparent'})}>{body}</Pressable>:<View key={key} style={style}>{body}</View>;
  };
 
  const flow=<Pane title="Token 流速" note={[late?'更新中…':'近 60 秒平均',scope].filter(Boolean).join(' · ')} right={<Segmented role="radio" label="流速时长" items={windows} value={String(choice.minutes)} onChange={key=>pick({minutes:Number(key) as 30|60})} p={p}/>} last p={p} testID="token-flow">
@@ -63,7 +66,7 @@ export const TokenPanes=memo(function TokenPanes({source,host,narrowed,width,ope
    {/* 正在输出的会话时多时少，高度固定，下面的内容不跟着跳。会话的平均时长和上面的总数不同，要写明。 */}
    <View style={{height:18+lines*28}}>
     <Text style={meta}>{any?'输出最快的会话 · 近 2 分钟平均':''}</Text>
-    {streams.map(s=>row(s.key,s.label,s.open,<Text style={{...type.code,color:p.sub}}>{fmt(s.value)} tok/s</Text>))}
+    {streams.map(s=>row(s,<Text style={{...type.code,color:p.sub}}>{fmt(s.value)} tok/s</Text>))}
     {any&&!streams.length&&<Text style={{...meta,lineHeight:28}}>没有会话在输出。</Text>}
    </View>
   </View>
@@ -91,16 +94,16 @@ export const TokenPanes=memo(function TokenPanes({source,host,narrowed,width,ope
   </View>
  </Pane>;
 
- // 中等宽度时排行独占一行，条可以画长一些；三格并排和手机上把宽度留给名称。
+ // 中等宽度时排行独占一行，条可以画长一些；三格并排和手机上把宽度留给名称，最窄时设备名也让位。
  const wide=width>=1040,stacked=!wide&&width>=660,rank=choice.rank==='devices'&&devices.length<2?'models':choice.rank,list=usage.ranks[rank],shown=open?list:list.slice(0,8),rest=list.slice(shown.length).reduce((n,r)=>n+r.value,0),share=(value:number)=>{const percent=value/sum*100;return percent>=.1?`${percent.toFixed(1)}%`:'<0.1%';};
  // 手机上标题和五个选项放不进一行，选项另起一行。
  const options=<Segmented role="radio" label="排行方式" items={dims.filter(d=>d.key!=='devices'||devices.length>1)} value={rank} onChange={rank=>pick({rank})} p={p}/>;
  const ranking=<Pane title="用量排行" note={`近 ${days} 天`} right={width>=660&&options} last p={p} testID="token-ranking">
   {width<660&&<View style={{flexDirection:'row',paddingBottom:8}}>{options}</View>}
-  {shown.map(r=>row(r.key,r.label,r.open,<>
+  {shown.map(r=>row(r,<>
    {(stacked||rank!=='sessions'&&width>=340)&&<View style={{width:stacked?'30%':64}}><View style={{width:`${Math.max(3,r.value/shown[0].value*100)}%`,height:6,borderRadius:2,backgroundColor:p.muted}}/></View>}
    <Text style={{...small,width:44,textAlign:'right'}}>{share(r.value)}</Text><Text style={{...type.code,color:p.sub,width:58,textAlign:'right'}}>{fmt(r.value)}</Text>
-  </>))}
+  </>,width>=340))}
   {(list.length>8||rank==='sessions'&&has)&&<View style={{flexDirection:'row',alignItems:'center',gap:12,minHeight:26,marginTop:4}}>
    <Text style={{...meta,flex:1,minWidth:0}}>{rank==='sessions'?shown.some(r=>!r.open)&&'没有连到 Paseo 的会话不能点开。':rest>0&&`其余合计 ${share(rest)}，${fmt(rest)}`}</Text>
    {list.length>8&&<View style={{marginRight:-9}}><Button label={open?'收起':rank==='sessions'?`展开前 ${list.length} 个`:`展开全部 ${list.length} 项`} expanded={open} small kind="ghost" onPress={()=>setOpen(!open)} p={p}/></View>}
