@@ -72,7 +72,7 @@ export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,
      {!!next&&<Button label="处理下一件" trailing="right" onPress={()=>onOpen(next)} p={p} kind="primary" small/>}
     </View>
    </View>
-   <WaitMatrix value={total} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
+   <WaitMatrix value={counts.needs} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
   </View>
   <TokenPanes source={liveTokens??none} host={host} localHost={localHost} narrowed={narrowed} width={width} openAgent={openSession} p={p}/>
   {two&&devices?<View style={{flexDirection:'row'}}><View style={{flex:3,minWidth:0,borderRightWidth:1,borderRightColor:p.line}}>{projectTable}</View><View style={{flex:2,minWidth:0}}>{devices}</View></View>:<>{projectTable}{devices}</>}
