@@ -94,7 +94,7 @@ export function createLaunchApi(
         });
         // 超时后用同一个 key 重试，会接上还在进行的那次新建。
         const workspace = await bounded(creating, 180_000);
-        return { hostId: host.id, workspaceId: workspace.id, agentId: seen?.agentId ?? undefined };
+        return { hostId: host.id, workspaceId: workspace.id, agentId: seen?.agentId ?? seen?.agent?.id };
       } catch (error) {
         // 启动失败时 Agent 可能带回整段堆栈，只留第一行。
         const reason = (error instanceof Error ? error.message : String(error))
@@ -104,7 +104,7 @@ export function createLaunchApi(
           made = seen?.workspace && {
             hostId: host.id,
             workspaceId: seen.workspace.id,
-            agentId: seen.agent?.id,
+            agentId: seen.agentId ?? seen.agent?.id,
           };
         if (made?.agentId)
           throw new LaunchError(

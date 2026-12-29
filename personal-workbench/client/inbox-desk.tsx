@@ -56,6 +56,7 @@ type Props = {
   refresh: () => void;
   /** shown、project：界面上已经显示的标题和项目，相同时卡片不再重复。 */
   card: (i: Item, shown?: string, project?: string) => ReactNode;
+  progress: (items: Item[]) => ReactNode;
   dispatch: (items: Item[]) => void;
   disabled: (i: Item) => boolean;
   session: (i: Item) => Task | undefined;
@@ -115,6 +116,7 @@ export function InboxDesk({
   history,
   refresh,
   card,
+  progress,
   dispatch,
   disabled,
   session,
@@ -399,6 +401,7 @@ export function InboxDesk({
           >
             {title}
           </Text>
+          {progress(g.items)}
           <View style={{ ...row, justifyContent: 'space-between' }}>
             <Text numberOfLines={1} style={{ ...type.meta, color: p.sub, flex: 1, minWidth: 0 }}>
               <Text style={{ ...type.code, color: p.muted }}>

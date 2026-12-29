@@ -20,6 +20,9 @@ if(new URLSearchParams(location.search).has('desk')){
  const samples=['核对新用户的课程领取流程','学习报告导出格式复验','检查结算单中的试用额度','核对多设备会话状态','补充移动端布局截图','生产环境订单状态回归','核查课程进度同步：学员切换设备后，列表、详情和导出表三处的完成状态与更新时间应当一致，断网重连后不重复计数','检查通知的送达时间','复查归档后的会话入口','课程详情页兼容性验收','确认验收记录可追溯','检查续费提醒展示'];
  samples.forEach((title,n)=>{const repo=['studio','reader','sample'][n%3];external.push({id:'gh:demo/'+repo+'#'+(100+n),title,source:'GitHub',project:'demo/'+repo,url:'https://github.com/demo/'+repo+'/issues/'+(100+n),tags:['生产验收',...([1,5].includes(n)?['验收：缺陷复验']:n===4?['验收：补证据']:n===7?['验收：观察中']:[])],due:'',revision:'2026-12-20T02:00:00Z'})});
 }
+if(new URLSearchParams(location.search).has('dispatch')){
+ external.push({id:'gh:botlearn-ai/botlearn-course#142',title:'生产验收 · 草稿恢复',source:'GitHub',project:'demo/course',url:'https://github.com/botlearn-ai/botlearn-course/issues/142',tags:['生产验收'],due:'',revision:'1'});
+}
 let plans:any[]=[];
 /** 演示用的新建：按真实接口的顺序报告进度。window.__launchFail 指定在哪一步失败。 */
 const created:Task[]=[];
@@ -63,8 +66,14 @@ const rpc:Record<string,(input:any)=>Promise<any>>={
 export function useRpc(contract:{name:string}){return rpc[contract.name];}
 export function useHosts(){const [list,setList]=useState(hosts);useEffect(()=>{const update=(e:Event)=>{const {hostId,status}=(e as CustomEvent).detail;const h=hosts.find(h=>h.serverId===hostId);if(h)h.status=status;setList(hosts.map(h=>({...h})));};window.addEventListener('workbench:host-status',update);return()=>window.removeEventListener('workbench:host-status',update);},[]);return list;}
 export function useSubscription(){return {status:'live' as const};}
-export function getPaseoClient(hostId:string){if(hosts.find(h=>h.serverId===hostId)?.status!=='online')throw Error('主机离线');const a=raw(hostId);return {projects:{list:async()=>({projects:hostId==='remote-b'?[]:projects})},config:{get:async()=>({config:{agentProfiles:hostId==='local'?profiles:profiles.slice(0,1)}})},workspaces:{create:(input:any)=>createWorkspace(hostId,input)},agents:{list:async(input:any)=>{if(hostId==='remote-a')await new Promise(r=>setTimeout(r,900));return {entries:[{agent:a}],pageInfo:{hasMore:false},...(input.subscribe?{subscription:{subscribe:()=>()=>{},release:async()=>{}}}:{})};},ref:()=>({send:async(text:string)=>{(window as any).__dispatch=text},refresh:async()=>({agent:a}),timeline:{refetch:async()=>{const counters=((window as any).__timelineReads??={});counters[hostId]=(counters[hostId]??0)+1;return {entries:[{seqStart:2,seqEnd:2,timestamp:a.updatedAt,item:{type:'assistant_message',text:observation(hostId).reply}}]};}}})}};}
+export function getPaseoClient(hostId:string){if(hosts.find(h=>h.serverId===hostId)?.status!=='online')throw Error('主机离线');const a=raw(hostId);return {projects:{list:async()=>({projects:hostId==='remote-b'?[]:projects})},config:{get:async()=>({config:{agentProfiles:hostId==='local'?profiles:profiles.slice(0,1)}})},workspaces:{create:(input:any)=>createWorkspace(hostId,input)},agents:{list:async(input:any)=>{if(hostId==='remote-a')await new Promise(r=>setTimeout(r,900));return {entries:[{agent:a}],pageInfo:{hasMore:false},...(input.subscribe?{subscription:{subscribe:()=>()=>{},release:async()=>{}}}:{})};},ref:(id:string)=>({send:async(text:string)=>{(window as any).__dispatch=text},refresh:async()=>({agent:a}),timeline:{refetch:async()=>{const counters=((window as any).__timelineReads??={});counters[hostId]=(counters[hostId]??0)+1;return {entries:[{seqStart:2,seqEnd:2,timestamp:a.updatedAt,item:{type:'assistant_message',text:id==='new-session'?sampleReport():observation(hostId).reply}}]};}}})}};}
 export async function openExternalUrl(){}
 
 const removeRemoteToken=registerCollector('remote-a',{snapshot:async input=>tokenSnapshot('remote-a',input.range),live:async input=>tokenLive('remote-a',input.windowMinutes)});
 window.addEventListener('workbench:collector-remove',()=>removeRemoteToken());
+
+function sampleReport(){
+ const prompt = (window as any).__launches?.at(-1)?.agent.prompt ?? '';
+ const marker = prompt.match(/【验收进度 [\w-]+】/)?.[0];
+ return marker ? marker + '#142 已实测 1/3 未通过 0 等待验收资源' : '';
+}

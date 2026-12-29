@@ -23,7 +23,7 @@ try {
   for (const w of [1400, 390]) {
     await page.setViewportSize({ width: w, height: w === 390 ? 840 : 940 });
     await page.goto(
-      (process.env.WORKBENCH_PREVIEW_URL || 'http://127.0.0.1:5187') + '/?fleet' + (w === 390 ? '&dark' : ''),
+      (process.env.WORKBENCH_PREVIEW_URL || 'http://127.0.0.1:5187') + '/?fleet&dispatch' + (w === 390 ? '&dark' : ''),
     );
     await click('Prod 发布页面');
     // 总览：每个数字都能点进对应清单。
@@ -58,9 +58,9 @@ try {
       window.__opened = [];
       window.addEventListener('workbench:navigation', (e) => window.__opened.push(e.detail));
     });
-    await click('派发核查 #142');
-    await see('不写生产');
-    await see('验收核查 #142');
+    await click('派发执行验收 #142');
+    await see('仅允许对专用验收数据做必要写入');
+    await see('生产验收 #142');
     await click('取消');
     // 默认在项目里新建工作区和会话；点确认之前不新建。
     await click('准备下一次发布');
@@ -84,11 +84,15 @@ try {
     await shot('dispatch-retry-' + w);
     // 结果不确定：下一次重试换新的 key。
     await failAt('workspace');
-    await click('重试');
+    await click('准备下一次发布');
+    await pressed('botlearn-course-claude');
+    await click('新建会话并派发');
     await see('新建工作区没有完成：找不到基准分支');
     await failAt();
+    await click('准备下一次发布');
+    await click('botlearn-course-claude');
     await page.getByRole('button', { name: '新建会话并派发', exact: true }).dblclick();
-    await see('已派发到新会话，请在会话里查看结果');
+    await see(/已派发/);
     const sent = await launches();
     expect(sent.length).toBe(3);
     expect(sent[1].idempotencyKey).toBe(sent[0].idempotencyKey);
@@ -102,7 +106,10 @@ try {
       action: 'branch-off',
       refName: 'main',
     });
+    expect(await opened()).toHaveLength(1);
+    await click('打开会话');
     expect((await opened()).at(-1)).toEqual({ agentId: 'new-session', serverId: 'local' });
+    await tab('发布记录').click();
     // 新会话列在发布记录里；再次准备时先提示已有的发布会话。
     await expect(tab('发布记录')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('发布会话', { exact: true })).toBeVisible();
@@ -125,7 +132,7 @@ try {
       await page.waitForTimeout(1200);
       expect((await opened()).length).toBe(before);
       await click('Prod 发布页面');
-      await see('已派发到新会话，请在会话里查看结果');
+      await see(/已派发/);
     }
     // 也可以发到已有会话。
     await click('准备下一次发布');
@@ -134,8 +141,30 @@ try {
     await see('确认发送给 Agent');
     expect(await page.evaluate(() => window.__dispatch)).toBeUndefined();
     await click('确认发送给 Agent');
-    await see('已发送，请在原会话查看结果');
+    await see('已发送给 Agent');
     expect(await page.evaluate(() => window.__dispatch)).toContain('不是发布批准');
+    // 在验收列表立即看到阶段，切换到统一待办后还能看到同一条任务。
+    await page.goto((process.env.WORKBENCH_PREVIEW_URL || 'http://127.0.0.1:5187') + '/?fleet&dispatch');
+    await click('Prod 发布页面');
+    await tab('生产验收').click();
+    await click('派发执行验收 #142');
+    await click('新建会话并派发');
+    await expect(tab('生产验收')).toHaveAttribute('aria-selected', 'true');
+    await see('正在新建工作区…');
+    await expect(page.getByRole('button', { name: '派发执行验收 #142' })).toBeDisabled();
+    await click('统一待办页面');
+    await tab('验收看板').click();
+    const ticket = page.getByTestId('task-row').filter({ hasText: '草稿恢复' });
+    await expect(ticket).toContainText('等待验收资源 · 已实测 1/3 · 2 项未实测');
+    await tab('全部').click();
+    await click('筛选');
+    await click('状态：待验证');
+    await expect(ticket).toContainText('等待验收资源 · 已实测 1/3 · 2 项未实测');
+    await click('草稿恢复');
+    await expect(page.getByRole('button',{name:'派发执行验收',exact:true})).toBeDisabled();
+    await click('Prod 发布页面');
+    await see('等待验收资源 · 已实测 1/3 · 2 项未实测');
+    expect(await launches()).toHaveLength(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
   }
   expect(errors).toEqual([]);

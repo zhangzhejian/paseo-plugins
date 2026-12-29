@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Icon } from './icons';
-import { LaunchError, type Host, type Job, type LaunchApi, type Made, type Site } from './launch';
+import { type Host, type Job, type LaunchApi, type Preset, type Site } from './launch';
 import { type, type Palette } from './theme';
 import { Button, Chip } from './ui';
 const row = { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 } as const;
@@ -11,22 +11,16 @@ type Props = {
   project: string;
   job: Job;
   pending: boolean;
-  /** 页面统一的防重复点击和报错。 */
-  act: (fn: () => Promise<void>) => Promise<void>;
-  /** 给这次派发换一个 key，重试时不再落到已经失败的那次新建上。 */
-  renew: () => void;
-  done: (made: Made, text: string) => void;
-  open: (made: Made) => void;
+  start: (site: Site, preset: Preset) => void;
+  retry?: { host: string; preset: string };
 };
 /** 在项目里新建工作区和会话，把任务作为第一条消息。点确认之前不新建任何东西。 */
-export function LaunchForm({ p, launch, project, job, pending, act, renew, done, open }: Props) {
+export function LaunchForm({ p, launch, project, job, pending, start, retry }: Props) {
   const [sites, add] = useState<Site[]>([]),
     [reading, read] = useState(true),
     [problem, warn] = useState(''),
-    [hostId, onHost] = useState(''),
-    [presetId, onPreset] = useState(''),
-    [phase, step] = useState(''),
-    [halfway, keep] = useState<Made>();
+    [hostId, onHost] = useState(retry?.host ?? ''),
+    [presetId, onPreset] = useState(retry?.preset ?? '');
   const muted = { ...type.meta, color: p.muted };
   useEffect(() => {
     let stop = false;
@@ -42,14 +36,14 @@ export function LaunchForm({ p, launch, project, job, pending, act, renew, done,
     void (async () => {
       const [first, ...rest] = launch.hosts();
       // 先等当前设备，默认设备不会在点确认前换掉。
-      if (first && (await load(first)) && !stop) read(false);
+      if (first && (await load(first)) && !stop && !retry) read(false);
       await Promise.all(rest.map(load));
       if (!stop) read(false);
     })();
     return () => {
       stop = true;
     };
-  }, [launch]);
+  }, [launch, retry]);
   const site = sites.find((s) => s.host.id === hostId) ?? sites[0],
     preset = site?.presets.find((x) => x.id === presetId) ?? site?.presets[0];
   if (reading) return <Text style={muted}>正在读取项目和 Agent 配置…</Text>;
@@ -61,22 +55,6 @@ export function LaunchForm({ p, launch, project, job, pending, act, renew, done,
           : `在线设备上没有 ${project} 项目，请先在 Paseo 里添加，或改用已有会话。`}
       </Text>
     );
-  const start = () =>
-    act(async () => {
-      if (!preset) return;
-      keep(undefined);
-      try {
-        done(await launch.start(site, preset, job, step), '已派发到新会话，请在会话里查看结果');
-      } catch (e) {
-        if (!(e instanceof LaunchError)) throw e;
-        if (e.spent) renew();
-        if (e.made?.agentId) return done(e.made, e.message);
-        keep(e.made);
-        throw e;
-      } finally {
-        step('');
-      }
-    });
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -131,20 +109,12 @@ export function LaunchForm({ p, launch, project, job, pending, act, renew, done,
       )}
       <View style={row}>
         <Button
-          label={halfway ? '重试' : '新建会话并派发'}
+          label="新建会话并派发"
           kind="primary"
-          onPress={start}
+          onPress={() => preset && start(site, preset)}
           disabled={pending || !preset}
           p={p}
         />
-        {halfway && (
-          <Button label="打开工作区" trailing="open" onPress={() => open(halfway)} disabled={pending} p={p} />
-        )}
-        {!!phase && (
-          <Text accessibilityLiveRegion="polite" style={{ ...type.body, color: p.sub }}>
-            {phase}
-          </Text>
-        )}
       </View>
     </View>
   );

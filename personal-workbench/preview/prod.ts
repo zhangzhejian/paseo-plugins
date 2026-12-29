@@ -49,7 +49,7 @@ const live = {
       title: '生产验收 · 草稿恢复',
       labels: ['生产验收'],
       refs: [121],
-      url: 'https://github.com/demo/course/issues/142',
+      url: 'https://github.com/botlearn-ai/botlearn-course/issues/142',
     },
   ],
   todos: [
