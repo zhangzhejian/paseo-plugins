@@ -9,15 +9,15 @@ export type MatrixItem={key:string;updatedAt:string;color:string;title:string;no
 type Props={value:number;items:MatrixItem[];p:Palette;now:number;label:string;onOpen:(key:string)=>void};
 
 /**
- * 点阵屏：左侧是数量，右侧每个色块对应一个真实会话，越靠左越久没有更新。
+ * 点阵屏：左侧是在等你的会话数，右侧每个色块对应一个真实会话，越靠左越久没有更新。
  * 画布只在数据或尺寸变化时重画；呼吸和扫光只动 transform / opacity，移出屏幕即暂停。
  * 提示框会伸到下方内容上，放它的容器要设 zIndex，否则会被后面的内容盖住。
  */
 export function WaitMatrix(props:Props){return web?<MatrixCanvas {...props}/>:<MatrixFallback {...props}/>;}
 
-function MatrixFallback({value,items,p}:Props){
+function MatrixFallback({value,items,p,label}:Props){
  const parts=[...new Set(items.map(i=>i.color))].map(color=>({color,value:items.filter(i=>i.color===color).length}));
- return <View style={{gap:8}}><Text style={{...mono,color:p.ink,fontSize:40,lineHeight:46,fontWeight:'500'}}>{value}</Text><Stack parts={parts} p={p} height={8}/></View>;
+ return <View accessible accessibilityLabel={label} style={{gap:8}}><Text style={{...type.meta,color:p.sub}}>在等你</Text><Text style={{...mono,color:p.ink,fontSize:40,lineHeight:46,fontWeight:'500'}}>{value}</Text><Stack parts={parts} p={p} height={8}/></View>;
 }
 
 const css=(id:string,w:number,band:number)=>`
@@ -80,7 +80,8 @@ function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
   onPointerMove={e=>setHover(nearest(e))} onPointerLeave={()=>setHover(null)} onClick={e=>{const key=tip?hover:nearest(e);if(key)onOpen(key);}}
   style={{position:'relative',width:'100%',height:height+20,cursor:tip?'pointer':'default',userSelect:'none'}}>
   <style>{css(id,width,band)}</style>
-  <canvas ref={grid} style={canvasStyle}/>
+  <canvas ref={grid} style={canvasStyle} aria-label={`在等你 ${value}`}/>
+  <span aria-hidden="true" style={{position:'absolute',top:height+4,left:center(left,digits.width),transform:'translateX(-50%)',whiteSpace:'nowrap',fontSize:12,lineHeight:'16px',color:p.sub}}>在等你</span>
   <div className="scan" aria-hidden="true" data-testid="matrix-scan" style={{height,display:motion&&width?undefined:'none'}}><canvas ref={glow} style={{width,height,display:'block'}}/></div>
   <canvas ref={live} className={motion?'live':undefined} data-testid="matrix-live" style={canvasStyle}/>
   {tip&&<span aria-hidden="true" style={{position:'absolute',left:(tip.x-.22)*pitch,top:(tip.y-.22)*pitch,width:(unit+.44)*pitch,height:(unit+.44)*pitch,boxSizing:'border-box',borderRadius:pitch*.72,border:`1.5px solid ${p.muted}`,pointerEvents:'none'}}/>}

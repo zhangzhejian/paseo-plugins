@@ -29,6 +29,8 @@ try{
   }
   return Object.fromEntries(Object.entries(count).map(([k,n])=>[k,n/4]));
  });
+ await expect(matrix.getByText('在等你',{exact:true})).toBeVisible();
+ await expect(matrix.locator('canvas').first()).toHaveAttribute('aria-label','在等你 12');
  await expect.poll(blocks).toEqual({needs:12,release:12,running:6,other:6});
  await expect(matrix).toHaveAttribute('aria-label',/在等你 12，已交付 12，进行中 6，其他 6，共 36 个会话/);checks.push('点阵屏的色块与 36 个会话一一对应');
  // 悬停说明是哪个会话，点击打开它。提示框要盖住下方内容：临时允许命中，看框内各点最上层是不是它自己。
@@ -49,7 +51,7 @@ try{
  await home();await expect(page.getByRole('button',{name:/^设备：/})).toHaveCount(3);await page.getByRole('button',{name:/^设备：/}).nth(1).click();await expect(b('去掉设备：Ouraca的Mac Mini')).toBeVisible();await expect(tab('全部')).toHaveAttribute('aria-selected','true');checks.push('项目和设备进入对应范围，生效的条件显示在工具栏下方');
  await home();await page.setViewportSize({width:820,height:900});await tab('在等你').click();await expect(rows()).toHaveCount(12);await expect(b('关闭详情')).toHaveCount(0);checks.push('宽屏打开过详情后，缩窄再切分页仍是列表');
  await page.setViewportSize({width:1440,height:1100});await home();
- const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('no-match-home-20261204');await expect.poll(counts).toEqual(['在等你 0','已交付 0','进行中 0','其他 0','全部 0','指挥舱']);await expect(deck).not.toContainText('NaN');await expect(page.getByText('当前范围没有会话。')).toBeVisible();await expect(b('处理下一件')).toHaveCount(0);await expect.poll(blocks).toEqual({needs:0,release:0,running:0,other:0});checks.push('没有匹配的会话时显示零值，无无效数值');
+ const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('no-match-home-20261204');await expect.poll(counts).toEqual(['在等你 0','已交付 0','进行中 0','其他 0','全部 0','指挥舱']);await expect(deck).not.toContainText('NaN');await expect(page.getByText('当前范围没有会话。')).toBeVisible();await expect(b('处理下一件')).toHaveCount(0);await expect.poll(blocks).toEqual({needs:0,release:0,running:0,other:0});await expect(matrix.locator('canvas').first()).toHaveAttribute('aria-label','在等你 0');checks.push('没有匹配的会话时显示零值，无无效数值');
  await search.fill('');
 
  // 动效：运行、暂停后画面静止、恢复、系统减少动态效果、滚出屏幕即暂停。只截点阵：旁边按钮的圆角每次截图会有一两个像素的抗锯齿误差。
