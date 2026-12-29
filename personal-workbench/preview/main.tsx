@@ -7,12 +7,13 @@ import {FleetPreview} from './fleet';
 import {FooterPreview} from './footer';
 import {fixture,busyFixture,demoContext,demoCards} from './fixtures';
 import {applyHandoffs} from '../shared/handoff-view';
-import {tokenLive} from './token-fixtures';
+import {tokenLive,tokenSnapshot} from './token-fixtures';
+import type {TokenRange} from '../shared/tokens';
 import type {DeviceTokens} from '../client/use-tokens';
 // Demo live flow: two devices answer, Danny is not connected. Re-read every 5 s like the real poller.
-function usePreviewTokens():DeviceTokens[]{
+function usePreviewTokens(range:TokenRange,minutes:30|60):DeviceTokens[]{
  const [tick,setTick]=useState(0);useEffect(()=>{const t=setInterval(()=>setTick(n=>n+1),5000);return()=>clearInterval(t);},[]);
- void tick;return [{id:'host-a',label:'MacBook-Pro-24.local',status:'ready',live:tokenLive('local',30)},{id:'host-b',label:'Ouraca的Mac Mini',status:'ready',live:tokenLive('remote-a',30)},{id:'host-c',label:'Danny',status:'missing',error:'此设备未接入 Token 采集器'}];
+ void tick;return [{id:'host-a',label:'MacBook-Pro-24.local',status:'ready',live:tokenLive('local',minutes),snapshot:tokenSnapshot('local',range)},{id:'host-b',label:'Ouraca的Mac Mini',status:'ready',live:tokenLive('remote-a',minutes),snapshot:tokenSnapshot('remote-a',range)},{id:'host-c',label:'Danny',status:'missing',error:'此设备未接入 Token 采集器'}];
 }
 function App(){
  const [board,setBoard]=useState<Board>(()=>{if(location.search.includes('busy'))return busyFixture();try{return JSON.parse(localStorage.getItem('workbench-context-preview')||'null')||fixture();}catch{return fixture();}});

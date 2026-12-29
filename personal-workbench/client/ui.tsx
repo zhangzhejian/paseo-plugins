@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {CountMotion} from './motion';
 import {mono,tone,type,web,type Palette} from './theme';
 
-export const VERSION='0.11.0';
+export const VERSION='0.12.0';
 /** react-native-web 会额外给出悬停状态。 */
 export type Press={pressed:boolean;hovered?:boolean};
 /** 选中状态。react-native-web 不认 accessibilityState，要直接写 aria 属性；网页里的按钮用 aria-pressed。 */
@@ -20,6 +20,17 @@ export function useOwnWidth(ref:RefObject<View|null>){
  const [width,setWidth]=useState(0),keep=(next?:number)=>{if(next)setWidth(next);};
  useLayoutEffect(()=>{if(web)keep((ref.current as unknown as HTMLElement|null)?.offsetWidth);},[]);
  return [width,(event:LayoutChangeEvent)=>keep(event.nativeEvent.layout.width)] as const;
+}
+
+/** 是否看得见：页面被隐藏或滚出视野时为 false，用来停掉只为画面服务的读取。原生端判断不了，视为看得见。 */
+export function useInView(ref:RefObject<View|null>){
+ const [seen,setSeen]=useState(true);
+ useEffect(()=>{
+  if(!web||typeof IntersectionObserver==='undefined')return;
+  const watch=new IntersectionObserver(entries=>setSeen(entries.at(-1)!.isIntersecting));watch.observe(ref.current as unknown as HTMLElement);
+  return()=>watch.disconnect();
+ },[]);
+ return seen;
 }
 
 /** 滚动条、焦点框和选区跟随主题；作用范围限定在工作台自己的节点内。 */
@@ -108,10 +119,10 @@ export function Tag({text,p,color,wash}:{text:string;p:Palette;color?:string;was
 export function Line({mark,children,gap=9}:{mark:ReactNode;children:ReactNode;gap?:number}){
  return <View style={{flexDirection:'row',alignItems:'flex-start',gap}}><View style={{width:14,height:21,alignItems:'center',justifyContent:'center'}}>{mark}</View><View style={{flex:1,minWidth:0,gap:2}}>{children}</View></View>;
 }
-/** 页内分页。数量跟在名称后面，朗读时也念出来。 */
-export function Segmented<K extends string>({items,value,onChange,p,disabled=false}:{items:readonly {key:K;text:string;count?:number}[];value:K;onChange:(key:K)=>void;p:Palette;disabled?:boolean}){
- return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow:0,flexShrink:1,minWidth:0}} contentContainerStyle={{flexDirection:'row',padding:2,gap:2,borderRadius:7,borderWidth:1,borderColor:p.line,backgroundColor:p.panel}}>
-  {items.map(({key,text,count})=>{const on=key===value;return <Pressable key={key} accessibilityRole="tab" accessibilityLabel={count===undefined?text:`${text} ${count}`} aria-selected={on} disabled={disabled} onPress={()=>onChange(key)}
+/** 页内分页。数量跟在名称后面，朗读时也念出来。用来选一个条件而不是换页时，`role` 写 radio，并用 `label` 说明选的是什么。 */
+export function Segmented<K extends string>({items,value,onChange,p,disabled=false,role='tab',label}:{items:readonly {key:K;text:string;count?:number}[];value:K;onChange:(key:K)=>void;p:Palette;disabled?:boolean;role?:'tab'|'radio';label?:string}){
+ return <ScrollView horizontal accessibilityRole={role==='radio'?'radiogroup':undefined} accessibilityLabel={label} showsHorizontalScrollIndicator={false} style={{flexGrow:0,flexShrink:1,minWidth:0}} contentContainerStyle={{flexDirection:'row',padding:2,gap:2,borderRadius:7,borderWidth:1,borderColor:p.line,backgroundColor:p.panel}}>
+  {items.map(({key,text,count})=>{const on=key===value;return <Pressable key={key} accessibilityRole={role} accessibilityLabel={count===undefined?text:`${text} ${count}`} {...(role==='radio'?{'aria-checked':on}:{'aria-selected':on})} disabled={disabled} onPress={()=>onChange(key)}
    style={({pressed,hovered}:Press)=>({flexDirection:'row',alignItems:'center',gap:6,height:26,paddingHorizontal:10,borderRadius:5,backgroundColor:on?p.raised:'transparent',opacity:disabled&&!on?.42:!on&&(pressed||hovered)?.75:1})}>
    <Text style={{color:on?p.ink:p.muted,fontSize:13,lineHeight:18,fontWeight:on?'600':'400'}}>{text}</Text>
    {count!==undefined&&<CountMotion value={count}><Text style={{...type.code,color:on?p.sub:count?p.muted:p.faint}}>{count}</Text></CountMotion>}

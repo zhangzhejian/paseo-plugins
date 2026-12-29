@@ -47,7 +47,7 @@ function FlowPopover({host,theme,close,openScreen}:PluginPopoverProps){
       <Text style={muted}>{fmt(today)} tokens · 按 LiteLLM 公开价估算{costNote(cost,fmt)?`；${costNote(cost,fmt)}`:''}</Text>
     </View>}
     <View style={block}>{devices.map(d=>{const ready=d.status==='ready'&&!!d.live,value=ready?`${fmt(d.live!.now.outputPerSec)} tok/s`:state[d.status];return line(d.id,ready?tone('accepted',p).mark:d.status==='loading'?tone('decision',p).mark:p.faint,d.label,value,`${d.label}：${state[d.status]}${ready?`，${value}`:''}`);})}</View>
-    {!!agents.length&&<View style={block}><Text style={muted}>输出最快的会话</Text>{agents.map(a=>line(`${a.host}:${a.sessionId}`,undefined,streamName(a),`${fmt(a.outputPerSec)} tok/s`))}</View>}
-    <View style={block}><Button label="打开个人工作台" trailing="right" onPress={()=>{close();openScreen({screenId:'workbench'});}} p={p} kind="primary"/></View>
+    {!!agents.length&&<View style={block}><Text style={muted}>输出最快的会话 · 近 2 分钟平均</Text>{agents.map(a=>line(`${a.host}:${a.sessionId}`,undefined,streamName(a),`${fmt(a.outputPerSec)} tok/s`))}</View>}
+    <View style={block}><Button label="查看用量" trailing="right" onPress={()=>{close();openScreen({screenId:'workbench',params:{view:'tokens',at:String(Date.now())}});}} p={p} kind="primary"/></View>
   </View>;
 }

@@ -4,7 +4,7 @@ import {buildQueue,kindLabels,kindOf,kinds,type Kind} from '../shared/handoff-vi
 import {everything,projectOf,scopeTasks,sortTasks,type Scope} from '../shared/views';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ScrollView,Text,View,useWindowDimensions,type TextInput} from 'react-native';
-import {FusionHome,type LiveTokenSource} from './overview';
+import {FusionHome,type TokenSource} from './overview';
 import {hostLevel,hostWords,PageStatus} from './page-status';
 import {MotionProvider} from './motion';
 import {faces,ReleaseBar,SessionList,type SessionGroup} from './session-list';
@@ -17,13 +17,13 @@ import type {Board,Task} from '../shared/model';
 
 /** 四类会话各一页，互不重叠；「全部」是它们的总和。 */
 export type Tab=Kind|'all'|'home';
-export type BoardProps={liveTokens?:LiveTokenSource;replyApi?:ReplyApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;release?:(tasks:Task[])=>Promise<void>;missingCards?:string[];preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
+export type BoardProps={liveTokens?:TokenSource;replyApi?:ReplyApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;release?:(tasks:Task[])=>Promise<void>;missingCards?:string[];preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
   /** 打开工作台的这台设备：它的会话在清单里不写设备名。 */
   localHost?:string;
   /** The plugin always starts on what is waiting for the user (the preview harness may start elsewhere). */
   initialTab?:Tab;
-  /** 从别的页面跳来时要打开的会话，没写会话就打开「在等你」；`at` 每次不同，同一个会话可以再次打开。 */
-  focus?:{key?:string;at:number}};
+  /** 从别的页面跳来时要打开的会话，没写会话就打开 `tab`（默认「在等你」）；`at` 每次不同，同一个会话可以再次打开。 */
+  focus?:{key?:string;tab?:Tab;at:number}};
 const keys=[[['J','K'],'上一条、下一条'],[['O'],'打开会话'],[['/'],'搜索'],[['1–6'],'切换分页']] as const;
 
 export function BoardView(props:BoardProps){return <MotionProvider enabled={props.syncState!=='paused'}><BoardContent {...props}/></MotionProvider>;}
@@ -32,7 +32,7 @@ function BoardContent(props:BoardProps){
   const detailRequest=useRef(0),currentDetail=useRef<Task|null>(null),root=useRef<View>(null),main=useRef<ScrollView>(null),search=useRef<TextInput>(null);
   const [detailError,setDetailError]=useState(''),[opening,setOpening]=useState(false);
   const [now,setNow]=useState(Date.now);useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
-  const [tab,setTab]=useState<Tab>(props.initialTab??'needs'),[scope,setScope]=useState(everything),[filtersOpen,setFiltersOpen]=useState(false);
+  const [tab,setTab]=useState<Tab>(props.initialTab??props.focus?.tab??'needs'),[scope,setScope]=useState(everything),[filtersOpen,setFiltersOpen]=useState(false);
   const [selected,setSelected]=useState<Task|null>(null),[sent,setSent]=useState<ReadonlyMap<string,string>>(()=>new Map());
   const patch=(change:Partial<Scope>)=>setScope(s=>({...s,...change}));
   // Paseo 自己的侧栏会占去一部分窗口，所以按面板的实际宽度决定列表和详情是否并排。
@@ -85,7 +85,7 @@ function BoardContent(props:BoardProps){
   /** 从指挥舱或别的页面打开一个会话：切到它所在的分页再打开。 */
   const reveal=(t:Task)=>{setTab(kind(t));void select(t);};
   const wanted=props.focus,target=wanted?.key?tasks.find(t=>taskKey(t)===wanted.key):undefined,shown=useRef(0);
-  useEffect(()=>{if(!wanted||wanted.key&&!target||shown.current===wanted.at)return;shown.current=wanted.at;setScope(everything);if(target)reveal(target);else{setTab('needs');drop();}},[wanted?.at,!!target]);
+  useEffect(()=>{if(!wanted||wanted.key&&!target||shown.current===wanted.at)return;shown.current=wanted.at;setScope(everything);if(target)reveal(target);else{setTab(wanted.tab??'needs');drop();}},[wanted?.at,!!target]);
   // 详情可能要等远程设备返回，所以等选中项真正变化后再把那一行滚进视野。
   const stepping=useRef(false),selectedKey=selected?taskKey(selected):null;
   useEffect(()=>{if(!stepping.current)return;stepping.current=false;revealActiveRow(root.current);},[selectedKey]);
@@ -112,7 +112,7 @@ function BoardContent(props:BoardProps){
       h.status==='offline'||h.status==='error'?`${h.updatedAt?`最后同步 ${new Date(h.updatedAt).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'})}，列表里是旧数据。`:''}它的会话不计入「在等你」。`:'',
       h.status==='online'&&props.missingCards?.includes(h.id)?'没装新版插件，只能按回复末尾的状态行判断。':'',
     ].filter(Boolean).join(' ')||undefined}))}
-    notes={[board?.warning,multiHost&&hosts.some(h=>h.id===props.localHost)&&`没写设备名的会话都在 ${hosts.find(h=>h.id===props.localHost)!.label} 上。`,tasks.some(t=>t.workspaceMetadataMissing)&&'部分工作区信息没有读到，项目和标签筛选可能不完整。',`每台设备读取最近 60 个未归档会话${board?.truncated?'，还有会话没有加载':''}。`,'交接卡由 Agent 自己写：实心勾附了证据，虚线圈只是自述，需要你核查。']}/>;
+    notes={[board?.warning,multiHost&&hosts.some(h=>h.id===props.localHost)&&`没写设备名的会话都在 ${hosts.find(h=>h.id===props.localHost)!.label} 上。`,tasks.some(t=>t.workspaceMetadataMissing)&&'部分工作区信息没有读到，项目和标签筛选可能不完整。',`每台设备读取最近 60 个未归档会话${board?.truncated?'，还有会话没有加载':''}。`,dashboard&&'Token 合计 = 新输入 + 缓存写入 + 缓存读取 + 输出，推理算在输出里。流速按已结束的调用计算，不是网络逐字流量。来自各设备的本地 Agent 日志，不含提示词和回复。','交接卡由 Agent 自己写：实心勾附了证据，虚线圈只是自述，需要你核查。']}/>;
   const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} wide={wide} host={multiHost} onPrevious={previousTask?()=>step(previousTask):undefined} onNext={nextTask?()=>step(nextTask):undefined} position={index>=0?`${index+1} / ${order.length}`:''} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onRelease={props.release?task=>release([task]):undefined} onClose={()=>setSelected(null)} openAgent={()=>openAgent(selected.id,selected.hostId)} openLink={openLink}/>:null;
   async function release(list:Task[]){await props.release?.(list);setSent(prev=>new Map([...prev,...list.map(t=>[taskKey(t),t.revision] as const)]));}
   if(covered)return <View ref={root} nativeID="wb-board" onLayout={onMeasure} style={{flex:1,backgroundColor:p.bg}}><Sheet p={p} scope="wb-board"/>{web&&!props.preview&&status}{detailPane}</View>;
@@ -161,7 +161,7 @@ function BoardContent(props:BoardProps){
     </View>}
     <View style={{flex:1,minHeight:0,flexDirection:'row'}}>
       <ScrollView ref={main} testID="workbench-main" style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
-        {dashboard?<FusionHome liveTokens={props.liveTokens} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
+        {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
           onShow={({kind,...to})=>{patch(to);show(kind??'all');}}/>:list}
       </ScrollView>
       {beside&&<View style={{flex:1.3,minWidth:0,borderLeftWidth:1,borderLeftColor:p.line}}>{detailPane??<View style={{flex:1,alignItems:'center',justifyContent:'center',padding:24}}><Text style={{color:p.muted,...type.body,textAlign:'center'}}>{opening?'正在读取会话…':'从左侧选择一个会话。'}</Text></View>}</View>}

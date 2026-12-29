@@ -5,15 +5,16 @@ import {tokenSnapshotRpc,tokenLiveRpc,type TokenSnapshot,type TokenLive,type Tok
 import {collectorFor} from './token-bridge';
 import {startTokenPoller} from './token-poller';
 export type DeviceTokens={id:string;label:string;status:'loading'|'ready'|'offline'|'missing'|'error';error?:string;snapshotError?:string;snapshot?:TokenSnapshot;live?:TokenLive;updatedAt?:string};
-/** `snapshots:false` polls only the live lane (for compact readouts that never show history). */
-export function useTokens(local:{id:string;label:string},range:TokenRange,windowMinutes:30|60,visible:boolean,{snapshots=true}:{snapshots?:boolean}={}){
+/** `snapshots:false` polls only the live lane (for compact readouts that never show history). `kept` 让页面重新打开时先显示上次的数据。 */
+export function useTokens(local:{id:string;label:string},range:TokenRange,windowMinutes:30|60,visible:boolean,{snapshots=true,kept}:{snapshots?:boolean;kept?:{current:Record<string,DeviceTokens>}}={}){
  const listed=useHosts(),snapshot=useRpc(tokenSnapshotRpc),live=useRpc(tokenLiveRpc);
  const signature=JSON.stringify([...new Map([{serverId:local.id,label:local.label,status:'online'},...listed].map(h=>[h.serverId,h])).values()]);
  const hosts=useMemo(()=>JSON.parse(signature) as Array<{serverId:string;label:string;status:string}>,[signature]);
- const [data,setData]=useState<Record<string,DeviceTokens>>({}),[retry,setRetry]=useState(0),[foreground,setForeground]=useState(AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+ const [data,setData]=useState<Record<string,DeviceTokens>>(kept?.current??{}),[retry,setRetry]=useState(0),[foreground,setForeground]=useState(AppState.currentState!=='background'&&AppState.currentState!=='inactive');
  const runners=useRef(new Map<string,{key:string;stop:()=>void}>()),rpc=useRef({snapshot,live});rpc.current={snapshot,live};
  useEffect(()=>{const sub=AppState.addEventListener('change',s=>setForeground(s==='active'));return()=>sub.remove();},[]);
  useEffect(()=>()=>{for(const runner of runners.current.values())runner.stop();runners.current.clear();},[]);
+ useEffect(()=>{if(kept)kept.current=data;},[data]);
  useEffect(()=>{
   const active=visible&&foreground,ids=new Set(hosts.map(h=>h.serverId));
   for(const [id,runner] of runners.current)if(!active||!ids.has(id)){runner.stop();runners.current.delete(id);}
