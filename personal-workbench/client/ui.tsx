@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {CountMotion} from './motion';
 import {mono,tone,type,web,type Palette} from './theme';
 
-export const VERSION='0.10.0';
+export const VERSION='0.11.0';
 /** react-native-web 会额外给出悬停状态。 */
 export type Press={pressed:boolean;hovered?:boolean};
 /** 选中状态。react-native-web 不认 accessibilityState，要直接写 aria 属性；网页里的按钮用 aria-pressed。 */
@@ -164,7 +164,14 @@ export function Stack({parts,p,height=6}:{parts:{value:number;color:string}[];p:
 }
 
 const typing=(target:EventTarget|null)=>{const el=target as HTMLElement|null;return !!el&&(el.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));};
-/** 单键快捷键。只在工作台可见、没有被别的页面盖住，也不在输入文字时生效。 */
+/** 这个页面正显示在最上层：没有隐藏，也没有被 Paseo 的其他页面盖住。原生端判断不了，视为显示。 */
+export function onScreen(root:RefObject<View|null>){
+ if(!web)return true;
+ const node=root.current as unknown as HTMLElement|null,box=node?.getBoundingClientRect();
+ if(!node||!box?.width||!box.height)return false;
+ return node.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+}
+/** 单键快捷键。只在页面显示在最上层，且不在输入文字时生效。 */
 export function useHotkeys(root:RefObject<View|null>,keys:Record<string,(()=>void)|undefined>){
  const latest=useRef(keys);latest.current=keys;
  useEffect(()=>{
@@ -172,10 +179,7 @@ export function useHotkeys(root:RefObject<View|null>,keys:Record<string,(()=>voi
   const onKey=(event:KeyboardEvent)=>{
    const run=latest.current[event.key.length===1?event.key.toLowerCase():event.key];
    if(!run||event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey||typing(event.target))return;
-   const node=root.current as unknown as HTMLElement|null,box=node?.getBoundingClientRect();
-   if(!node||!box?.width||!box.height)return;
-   const top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
-   if(!top||!node.contains(top))return;
+   if(!onScreen(root))return;
    event.preventDefault();run();
   };
   document.addEventListener('keydown',onKey);

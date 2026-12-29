@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { defineRpc } from '@getpaseo/plugin';
 export const repo = 'botlearn-ai/botlearn-course';
+/** Paseo 里的项目名，派发时在这个项目下新建工作区。 */
+export const project = 'botlearn-course';
 export const origin = 'https://github.com/' + repo;
 export const services = ['botlearn-course-api', 'botlearn-agent-svc', 'botlearn-course-web'];
 export const steps: Record<string, string> = {

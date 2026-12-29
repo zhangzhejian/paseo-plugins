@@ -9,6 +9,12 @@ const click = (name) => page.getByRole('button', { name, exact: true }).first().
 const tab = (name) => page.getByRole('tab', { name: new RegExp(`^${name}( \\d+)?$`) });
 const link = (name) => page.getByRole('link', { name, exact: true });
 const see = (label) => expect(page.getByText(label).first()).toBeVisible({ timeout: 4000 });
+const pressed = (name) =>
+  expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
+const launches = () => page.evaluate(() => window.__launches ?? []);
+const opened = () => page.evaluate(() => window.__opened);
+/** 指定下一次新建在哪一步失败；不传则成功。 */
+const failAt = (step) => page.evaluate((s) => void (window.__launchFail = s), step);
 const shot = async (name) => {
   if (process.env.WORKBENCH_ARTIFACTS)
     await page.screenshot({ path: process.env.WORKBENCH_ARTIFACTS + '/' + name + '.png' });
@@ -48,11 +54,82 @@ try {
     await expect(tab('生产验收')).toHaveAttribute('aria-selected', 'true');
     await expect(link('草稿恢复')).toBeVisible();
     await expect(link('飞书 · 课程上线后核对 #142')).toBeVisible();
+    await page.evaluate(() => {
+      window.__opened = [];
+      window.addEventListener('workbench:navigation', (e) => window.__opened.push(e.detail));
+    });
     await click('派发核查 #142');
     await see('不写生产');
+    await see('验收核查 #142');
     await click('取消');
+    // 默认在项目里新建工作区和会话；点确认之前不新建。
     await click('准备下一次发布');
     await see('停在决定单');
+    await see('本机 · botlearn-course · 从最新 main 新建工作区');
+    await expect(page.getByRole('button', { name: '开发服务器', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '测试服务器', exact: true })).toHaveCount(0);
+    await pressed('botlearn-course-dev');
+    await see('codex · demo-large · full-access · medium');
+    await click('botlearn-course-claude');
+    await see('claude · demo-claude · bypassPermissions');
+    await shot('dispatch-' + w);
+    expect(await launches()).toEqual([]);
+    // 会话没有启动：工作区保留，重试接着同一次新建。
+    await failAt('agent');
+    await click('新建会话并派发');
+    await see('正在新建工作区…');
+    await see('工作区已建好，但会话没有启动：Agent 未登录');
+    await click('打开工作区');
+    expect(await opened()).toEqual([{ workspaceId: 'ws-new', serverId: 'local' }]);
+    await shot('dispatch-retry-' + w);
+    // 结果不确定：下一次重试换新的 key。
+    await failAt('workspace');
+    await click('重试');
+    await see('新建工作区没有完成：找不到基准分支');
+    await failAt();
+    await page.getByRole('button', { name: '新建会话并派发', exact: true }).dblclick();
+    await see('已派发到新会话，请在会话里查看结果');
+    const sent = await launches();
+    expect(sent.length).toBe(3);
+    expect(sent[1].idempotencyKey).toBe(sent[0].idempotencyKey);
+    expect(sent[2].idempotencyKey).not.toBe(sent[1].idempotencyKey);
+    expect(sent[2].agent.prompt).toContain('不是发布批准');
+    expect(sent[2].agent.config.provider).toBe('claude/demo-claude');
+    expect(sent[2].source).toEqual({
+      kind: 'worktree',
+      cwd: '/repo/botlearn-course',
+      projectId: 'prj-botlearn-course',
+      action: 'branch-off',
+      refName: 'main',
+    });
+    expect((await opened()).at(-1)).toEqual({ agentId: 'new-session', serverId: 'local' });
+    // 新会话列在发布记录里；再次准备时先提示已有的发布会话。
+    await expect(tab('发布记录')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText('发布会话', { exact: true })).toBeVisible();
+    await see(/^生产发布准备 /);
+    await click('准备下一次发布');
+    await see('已有的发布会话');
+    // 没有确认送达：不留在表单里，避免再派一次。
+    await failAt('prompt');
+    await click('新建会话并派发');
+    await see('会话已新建，但没有确认任务是否送达');
+    await expect(tab('发布记录')).toHaveAttribute('aria-selected', 'true');
+    // 等待时离开此页，完成后不把人拉走。
+    if (w > 390) {
+      const before = (await opened()).length;
+      await failAt();
+      await click('准备下一次发布');
+      await click('新建会话并派发');
+      await click('统一待办页面');
+      await page.waitForFunction(() => window.__launches.length === 5);
+      await page.waitForTimeout(1200);
+      expect((await opened()).length).toBe(before);
+      await click('Prod 发布页面');
+      await see('已派发到新会话，请在会话里查看结果');
+    }
+    // 也可以发到已有会话。
+    await click('准备下一次发布');
+    await page.getByRole('tab', { name: '已有会话', exact: true }).click();
     await click('选择会话');
     await see('确认发送给 Agent');
     expect(await page.evaluate(() => window.__dispatch)).toBeUndefined();
