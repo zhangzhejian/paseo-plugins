@@ -85,6 +85,6 @@ export class RemoteReader {
   if(cancelled())throw new Error('主机读取已取消');
   const truncated=page.pageInfo.hasMore||tasks.length<page.entries.length;
   tasks.sort((a,b)=>buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
-  return {tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated,warning:truncated?'仅展示本次已读取的最近会话（最多 60 个）；后续同步继续补齐':''};
+  return {tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated,warning:''};
  }
 }

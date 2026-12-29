@@ -51,7 +51,7 @@ test('stop hook blocks once, passes with a card, ignores other sessions',async()
  writeFileSync(join(dir,'agent-1.ok'),'x');assert.equal(run(env,{stop_hook_active:false}),'');
 });
 
-import {applyHandoffs,buildQueue,isFresh,queueGroup} from '../shared/handoff-view';
+import {applyHandoffs,buildQueue,isFresh,kindOf,kinds,queueGroup,stateLabel} from '../shared/handoff-view';
 import type {Task} from '../shared/model';
 import type {HandoffEntry} from '../shared/handoff';
 const baseTask=(over:Partial<Task>={}):Task=>({id:'a1',title:'任务',workspace:'/w',provider:'claude',status:'idle',updatedAt:'2026-12-08T10:00:00.000Z',revision:'r',version:0,bucket:'unknown',reason:'未识别明确收尾状态',summary:'旧摘要',reply:'',source:'',warning:'',annotation:{} as Task['annotation'],...over});
@@ -82,6 +82,24 @@ test('queue groups by what the user must do, longest wait first',()=>{
  const groups=buildQueue([baseTask({id:'new',bucket:'decision',updatedAt:'2026-12-09T00:00:00.000Z'}),baseTask({id:'old',bucket:'decision',updatedAt:'2026-12-01T00:00:00.000Z'}),baseTask({id:'run',bucket:'running'})],now);
  assert.deepEqual(groups.find(g=>g.group==='decide')!.tasks.map(t=>t.id),['old','new']);
  assert.equal(groups.reduce((n,g)=>n+g.tasks.length,0),2);
+});
+test('每个会话只归一类，四类相加就是全部；离线会话不算在等你',()=>{
+ const now=Date.parse('2026-12-10T00:00:00.000Z');
+ assert.deepEqual((['decision','action','blocked','review','running','unknown','accepted'] as const).map(bucket=>kindOf(baseTask({bucket}),now)),['needs','needs','needs','release','running','other','other']);
+ assert.equal(kindOf(baseTask({bucket:'decision',stale:true}),now),'other');
+ assert.equal(kindOf(baseTask({bucket:'running',stale:true}),now),'other');
+ assert.deepEqual([...kinds],['needs','release','running','other']);
+});
+test('重新打开时用缓存核对期间，旧状态仍归在原来的分页，清单不会先空一下',()=>{
+ const now=Date.parse('2026-12-10T00:00:00.000Z'),cached=baseTask({bucket:'decision',stale:true}),live=baseTask({id:'run',bucket:'running',stale:true});
+ assert.equal(kindOf(cached,now,true),'needs');assert.equal(kindOf(live,now,true),'running');
+ const count=(checking:boolean)=>buildQueue([cached],now,()=>checking).reduce((n,g)=>n+g.tasks.length,0);
+ assert.equal(count(true),1);assert.equal(count(false),0);
+});
+test('状态词以交接卡为准，没有卡时用会话状态',()=>{
+ assert.equal(stateLabel(applyHandoffs([baseTask()],{[key]:entry('discussion')})[0]),'讨论');
+ assert.equal(stateLabel(applyHandoffs([baseTask()],{[key]:entry('delivered')})[0]),'已交付');
+ assert.equal(stateLabel(baseTask({bucket:'review'})),'已交付');assert.equal(stateLabel(baseTask({bucket:'running'})),'进行中');
 });
 
 import {canArchiveAfter} from '../shared/handoff';

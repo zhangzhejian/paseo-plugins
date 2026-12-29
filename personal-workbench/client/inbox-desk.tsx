@@ -12,28 +12,31 @@ import {
   type Group,
   type Plan,
 } from '../shared/inbox-desk';
+import { kindOf } from '../shared/handoff-view';
 import type { Item } from '../shared/inbox';
-import type { Bucket } from '../shared/model';
-import { Glyph, Icon, type IconName, type Mark } from './icons';
+import type { Bucket, Task } from '../shared/model';
+import { Glyph, Icon, type Mark } from './icons';
+import { PageStatus, type Source } from './page-status';
 import { revealActiveRow } from './task-row';
-import { tone, type, type Palette } from './theme';
+import { ask, headline, plain } from './task-text';
+import { tone, type, web, type Palette } from './theme';
 import {
   Button,
-  Chip,
   Empty,
-  Hint,
+  FilterButton,
+  Filters,
+  GroupBar,
   IconButton,
-  NavRow,
-  NavTitle,
   Notice,
   SearchBox,
   Section,
+  Segmented,
   selectedState,
   Sheet,
-  StatusBar,
-  sticky,
+  Toolbar,
   useHotkeys,
   useOwnWidth,
+  type Filter,
   type Press,
 } from './ui';
 
@@ -46,21 +49,27 @@ type Props = {
   /** 右侧不是某条事项时的名称，例如“验收记录”。 */
   place?: string;
   notice: ReactNode;
-  sync: string;
+  sources: Source[];
+  syncing: boolean;
+  at?: number;
   history: () => void;
   refresh: () => void;
-  /** shown：界面上已经显示的标题，相同时卡片不再重复。 */
-  card: (i: Item, shown?: string) => ReactNode;
+  /** shown、project：界面上已经显示的标题和项目，相同时卡片不再重复。 */
+  card: (i: Item, shown?: string, project?: string) => ReactNode;
   dispatch: (items: Item[]) => void;
   disabled: (i: Item) => boolean;
+  session: (i: Item) => Task | undefined;
+  open: (t: Task) => void;
+  /** 去工作收件箱处理这个会话；不带会话时只打开「在等你」。 */
+  inbox: (t?: Task) => void;
 };
 const row = { flexDirection: 'row', alignItems: 'center', gap: 8 } as const;
 const wrap = { ...row, flexWrap: 'wrap' } as const;
-const views = [
-  ['今日关注', 'star'],
-  ['验收看板', 'board'],
-  ['全部事项', 'list'],
-] as const satisfies readonly (readonly [string, IconName])[];
+const views = ['今日关注', '验收看板', '到期复查', '全部'] as const;
+type ViewName = (typeof views)[number];
+type Scope = { source: string; project: string; lane: string; part: string; query: string };
+const everything: Scope = { source: '', project: '', lane: '', part: '', query: '' };
+type Part = { title: string; note?: string; rows: Group[] };
 /** 每条泳道沿用会话状态的标记和颜色，两个页面里同一种颜色意思相同。 */
 const faces: Record<string, { bucket: Bucket; mark: Mark }> = {
   需要我处理: { bucket: 'decision', mark: 'decision' },
@@ -69,16 +78,26 @@ const faces: Record<string, { bucket: Bucket; mark: Mark }> = {
   到期复查: { bucket: 'blocked', mark: 'overdue' },
   已延后: { bucket: 'unknown', mark: 'overdue' },
 };
-const face = (lane: string) => faces[lane] ?? { bucket: 'unknown', mark: 'unknown' };
 /** 要用户动手的事项与收件箱用同一个图标，不和待决定混在一起。 */
-const groupFace = (g: Group): { bucket: Bucket; mark: Mark } =>
-  g.lane === '需要我处理' && g.status === '待你操作' ? { bucket: 'action', mark: 'action' } : face(g.lane);
-const sourceLabel = (i: Item) => i.source + (i.source === 'GitHub' ? ' #' + i.id.split('#').pop() : '');
+const face = (g: Group): { bucket: Bucket; mark: Mark } =>
+  g.lane === '需要我处理' && g.status === '待你操作'
+    ? { bucket: 'action', mark: 'action' }
+    : (faces[g.lane] ?? { bucket: 'unknown', mark: 'unknown' });
+const sourceLabel = (i: Item, short: boolean) =>
+  i.source === 'GitHub'
+    ? (short ? '' : 'GitHub ') + '#' + i.id.split('#').pop()
+    : i.source === 'Paseo'
+      ? '会话'
+      : i.source;
 const shortDate = (stamp: number) => {
   const d = new Date(stamp);
   return d.getMonth() + 1 + '月' + d.getDate() + '日';
 };
-const nav = [...views.map(([name]) => name), ...lanes, '已延后', '暂缓与备选'];
+const keys = [
+  [['J', 'K'], '上一条、下一条'],
+  [['/'], '搜索'],
+  [['1–4'], '切换分页'],
+] as const;
 function rank(g: Group) {
   return g.urgent ? 0 : g.focus ? 1 : g.age === '今天到期' ? 2 : g.waiting ? 5 : g.stage ? 3 : 4;
 }
@@ -90,36 +109,38 @@ export function InboxDesk({
   form,
   place,
   notice,
-  sync,
+  sources,
+  syncing,
+  at,
   history,
   refresh,
   card,
   dispatch,
   disabled,
+  session,
+  open,
+  inbox,
 }: Props) {
   const read = useRpc(plansRead),
     write = useRpc(plansWrite);
   const [plans, setPlans] = useState(new Map<string, Plan>()),
     [problem, setProblem] = useState(''),
     [saving, setSaving] = useState(false);
-  const [view, setView] = useState('今日关注'),
-    [source, setSource] = useState('全部来源'),
-    [project, setProject] = useState(''),
-    [query, setQuery] = useState('');
-  const [chosen, choose] = useState(''),
-    [filters, showFilters] = useState(false),
+  const [view, setView] = useState<ViewName>('今日关注'),
+    [scope, setScope] = useState(everything),
+    [chosen, choose] = useState(''),
+    [filtersOpen, showFilters] = useState(false),
     [limit, setLimit] = useState(40);
   const [checked, check] = useState<string[]>([]),
-    [batch, setBatch] = useState(false),
-    [age, setAge] = useState(''),
-    [stage, setStage] = useState('');
+    [batch, setBatch] = useState(false);
   const root = useRef<View>(null),
     search = useRef<TextInput>(null),
     [width, onWidth] = useOwnWidth(root);
   const list = useRef<ScrollView>(null),
     detail = useRef<ScrollView>(null),
     version = useRef(0);
-  const wide = width >= 1080,
+  const narrow = width < 700,
+    stacked = width < 760,
     compact = width < 860,
     board = view === '验收看板',
     locked = saving || busy || !!form;
@@ -153,26 +174,67 @@ export function InboxDesk({
         .sort((a, b) => rank(a) - rank(b) || (b.due || 0) - (a.due || 0)),
     [groups, now, plans],
   );
-  const counts = new Map<string, number>();
-  const scope = rows.filter(
-    (g) =>
-      (source === '全部来源' || g.items.some((i) => i.source === source)) &&
-      g.items.some((i) =>
-        [i.title, i.id, i.project, ...i.tags].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-      ),
-  );
-  for (const g of scope) counts.set(g.project, (counts.get(g.project) || 0) + 1);
-  const projects = [...counts].sort((a, b) => b[1] - a[1]);
-  const current = scope.filter((g) => !project || g.project === project);
-  const suggested = current.filter((g) => g.today && !g.urgent && !g.focus && !g.age);
-  const today = current
-    .filter((g) => g.urgent || g.focus || (g.today && !!g.age))
-    .concat(suggested.slice(0, 5));
-  const count = (name: string) =>
-    name === '今日关注' ? today.length : current.filter((g) => matches(g, name)).length;
-  const pool = view === '今日关注' ? today : current.filter((g) => matches(g, view));
-  const visible = pool.filter((g) => (!age || g.age === age) && (!stage || g.stage === stage));
+  /** 单独一个会话（没有和 Issue、飞书任务合并）时返回它。 */
+  const alone = (g: Group) => (g.items.length === 1 ? session(g.items[0]) : undefined);
+  const titleOf = (g: Group) => {
+    const task = alone(g);
+    return plain(task ? headline(task) : g.title);
+  };
+  // 在等你的会话由工作收件箱处理，这里只用一行带过，两边的数量用同一个规则。
+  const waits = (g: Group) => {
+    const task = alone(g);
+    return !g.focus && !!task && kindOf(task, now.getTime()) === 'needs';
+  };
+  const found = (skip?: keyof Scope) => {
+    const want = { ...scope, ...(skip ? { [skip]: '' } : {}) },
+      text = want.query.trim().toLowerCase();
+    return rows.filter(
+      (g) =>
+        (!want.source || g.items.some((i) => i.source === want.source)) &&
+        (!want.project || g.project === want.project) &&
+        (!want.lane || g.lane === want.lane) &&
+        (!text ||
+          [titleOf(g), ...g.items.flatMap((i) => [i.title, i.id, i.project, ...i.tags])]
+            .join(' ')
+            .toLowerCase()
+            .includes(text)),
+    );
+  };
+  function partsOf(name: ViewName, from: Group[]): Part[] {
+    if (name === '今日关注') {
+      const rest = from.filter((g) => !waits(g));
+      return [
+        { title: '需要我处理', rows: rest.filter((g) => g.urgent && !g.focus) },
+        { title: '已关注', rows: rest.filter((g) => g.focus) },
+        { title: '今天到期', rows: rest.filter((g) => g.today && !g.urgent && !g.focus && !!g.age) },
+        {
+          title: '建议核查',
+          note: '按标签筛选，最多 5 条',
+          rows: rest.filter((g) => g.today && !g.urgent && !g.focus && !g.age).slice(0, 5),
+        },
+      ];
+    }
+    const pool = from.filter((g) => matches(g, name));
+    if (name === '到期复查')
+      return ages.map((title) => ({
+        title,
+        rows: pool.filter((g) => g.age === title).sort((a, b) => (b.due || 0) - (a.due || 0)),
+      }));
+    if (name === '验收看板')
+      return stages.map((title) => ({ title, rows: pool.filter((g) => g.stage === title) }));
+    return [{ title: '', rows: pool }];
+  }
+  /** 一个分页里的全部事项，包括只用一行带过的会话。 */
+  const membersOf = (name: ViewName, from: Group[]) => [
+    ...(name === '今日关注' ? from.filter(waits) : []),
+    ...partsOf(name, from).flatMap((x) => x.rows),
+  ];
+  const current = found(),
+    parts = partsOf(view, current).filter((x) => !scope.part || x.title === scope.part),
+    visible = parts.flatMap((x) => x.rows),
+    waiting = view === '今日关注' ? current.filter(waits).length : 0;
   const selected = visible.find((g) => g.key === chosen) ?? (!compact && !board ? visible[0] : undefined);
+  const task = selected && alone(selected);
 
   const targets = visible.filter((g) => checked.includes(g.key));
   const external = targets.flatMap((g) => g.items.filter((i) => i.source !== 'Paseo'));
@@ -183,14 +245,16 @@ export function InboxDesk({
     check([]);
     setBatch(false);
     setLimit(40);
-    setAge('');
-    setStage('');
     list.current?.scrollTo({ y: 0, animated: false });
   }
-  function go(name: string) {
+  function patch(change: Partial<Scope>) {
     clear();
+    setScope((s) => ({ ...s, ...change }));
+  }
+  function go(name: ViewName) {
+    if (locked || name === view) return;
+    patch({ part: '' });
     setView(name);
-    showFilters(false);
   }
   useEffect(() => {
     detail.current?.scrollTo({ y: 0, animated: false });
@@ -214,7 +278,8 @@ export function InboxDesk({
       setSaving(false);
     }
   }
-  const side = !!form || (!!selected && !batch);
+  const side = !!form || (!!selected && !batch),
+    covered = compact && side;
   function step(delta: number) {
     const next = visible[position + delta];
     if (!next || locked) return;
@@ -228,86 +293,48 @@ export function InboxDesk({
   useHotkeys(root, {
     j: walking ? () => step(1) : undefined,
     k: walking ? () => step(-1) : undefined,
-    '/': compact && side ? undefined : () => search.current?.focus(),
-    Escape: !form && chosen && (compact || board) ? () => choose('') : undefined,
+    '/': covered ? undefined : () => search.current?.focus(),
+    ...Object.fromEntries(views.map((name, n) => [n + 1, () => go(name)])),
+    Escape: form
+      ? undefined
+      : chosen && (compact || board)
+        ? () => choose('')
+        : filtersOpen
+          ? () => showFilters(false)
+          : undefined,
   });
-  const menu = (text: string, n: number, active: boolean, fn: () => void, mark: ReactNode) => (
-    <NavRow
-      key={text}
-      label={text}
-      text={text}
-      count={n}
-      active={active}
-      dim={!n}
-      disabled={locked}
-      onPress={fn}
-      p={p}
-      mark={mark}
-    />
-  );
-  const sign = (name: string, dim: boolean) => (
-    <Glyph mark={face(name).mark} color={dim ? p.faint : tone(face(name).bucket, p).mark} cut={p.panel} />
-  );
-  const projectMenu = (
-    <>
-      <NavTitle p={p}>项目</NavTitle>
-      {menu(
-        '全部项目',
-        scope.length,
-        !project,
-        () => {
-          setProject('');
-          go('全部事项');
-        },
-        <Icon name="folder" color={p.muted} size={13} />,
-      )}
-      {projects.map(([name, n]) =>
-        menu(
-          name,
-          n,
-          project === name,
-          () => {
-            setProject(name);
-            go('全部事项');
-          },
-          <Icon name="folder" color={p.muted} size={13} />,
-        ),
-      )}
-    </>
-  );
-  const sources = ['全部来源', 'GitHub', '飞书', 'Paseo'].map((s) => (
-    <Chip
-      key={s}
-      text={s}
-      active={source === s}
-      disabled={locked}
-      onPress={() => {
-        setSource(s);
-        clear();
-      }}
-      p={p}
-    />
-  ));
   function line(g: Group, asCard = false) {
     const marked = checked.includes(g.key),
       active = batch ? marked : selected?.key === g.key,
-      color = tone(groupFace(g).bucket, p);
+      title = titleOf(g),
+      own = alone(g),
+      said = own ? plain(ask(own)) : '';
     const hint =
       g.paused && g.schedule
         ? shortDate(g.schedule.until) + ' 恢复'
         : g.due
           ? g.age === '今天到期'
-            ? '今天到期'
-            : (g.age ? '逾期 · ' : '') + shortDate(g.due)
+            ? '今天'
+            : (g.age && view !== '到期复查' ? '逾期 ' : '') + shortDate(g.due)
           : '';
     const due = !!hint && (
-      <Text style={{ ...type.code, color: g.age && !g.paused ? tone('blocked', p).text : p.muted }}>{hint}</Text>
+      <Text
+        style={{
+          ...type.code,
+          lineHeight: 21,
+          // 逾期只标红一次：行首已经是红色时钟时，日期用普通颜色。
+          color:
+            g.age && !g.paused && (asCard || face(g).mark !== 'overdue') ? tone('blocked', p).text : p.muted,
+        }}
+      >
+        {hint}
+      </Text>
     );
     return (
       <Pressable
         testID="task-row"
         accessibilityRole="button"
-        accessibilityLabel={g.title}
+        accessibilityLabel={title}
         {...selectedState(active)}
         key={g.key}
         disabled={locked}
@@ -325,306 +352,250 @@ export function InboxDesk({
                 borderWidth: 1,
                 borderRadius: 7,
                 borderColor: active ? p.ink : p.line,
-                paddingHorizontal: 11,
-                paddingVertical: 9,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
               }
             : {
                 borderBottomWidth: 1,
                 borderBottomColor: p.line,
                 paddingLeft: 16,
                 paddingRight: 14,
-                paddingVertical: 11,
+                paddingVertical: 10,
               }),
           backgroundColor: active ? p.raised : pressed || hovered ? p.panel : 'transparent',
         })}
       >
         {active && !asCard && (
-          <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, backgroundColor: p.ink }} />
+          <View
+            style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, backgroundColor: p.ink }}
+          />
         )}
-        <View style={{ width: 14, height: 21, justifyContent: 'center' }}>
-          {batch ? (
-            <View
-              style={{
-                width: 14,
-                height: 14,
-                borderRadius: 3,
-                borderWidth: 1.5,
-                borderColor: marked ? p.ink : p.muted,
-                backgroundColor: marked ? p.ink : 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {marked && <Icon name="check" color={p.bg} size={10} />}
-            </View>
-          ) : (
-            <Glyph mark={groupFace(g).mark} color={color.mark} cut={p.bg} />
-          )}
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Text numberOfLines={asCard ? 3 : 2} style={{ ...type.row, color: p.ink, flex: 1, minWidth: 0 }}>
-              {g.title}
-            </Text>
-            {g.focus && (
-              <View style={{ height: 21, justifyContent: 'center' }}>
-                <Icon name="star" color={p.sub} size={13} />
+        {!asCard && (
+          <View style={{ width: 14, height: 21, justifyContent: 'center' }}>
+            {batch ? (
+              <View
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 3,
+                  borderWidth: 1.5,
+                  borderColor: marked ? p.ink : p.muted,
+                  backgroundColor: marked ? p.ink : 'transparent',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {marked && <Icon name="check" color={p.bg} size={10} />}
               </View>
+            ) : (
+              <Glyph mark={face(g).mark} color={tone(face(g).bucket, p).mark} cut={p.bg} />
             )}
-            {!asCard && <View style={{ height: 21, justifyContent: 'center' }}>{due}</View>}
           </View>
-          <Text numberOfLines={1} style={{ ...type.code, color: p.muted }}>
-            {[asCard ? '' : g.status, g.project, ...g.items.map(sourceLabel)].filter(Boolean).join(' · ')}
+        )}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text
+            numberOfLines={asCard ? 3 : 2}
+            style={{ ...type.row, ...(asCard ? { fontSize: 13, lineHeight: 20 } : {}), color: p.ink }}
+          >
+            {title}
           </Text>
-          {asCard && due}
+          <View style={{ ...row, justifyContent: 'space-between' }}>
+            <Text numberOfLines={1} style={{ ...type.meta, color: p.sub, flex: 1, minWidth: 0 }}>
+              <Text style={{ ...type.code, color: p.muted }}>
+                {[view === '全部' ? g.status : '', g.project, ...g.items.map((i) => sourceLabel(i, asCard))]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+              {said ? `　${said}` : ''}
+            </Text>
+            {asCard && due}
+          </View>
         </View>
+        {!asCard && g.focus && view !== '今日关注' && (
+          <View style={{ height: 21, justifyContent: 'center' }}>
+            <Icon name="star" color={p.sub} size={13} />
+          </View>
+        )}
+        {!asCard && due}
       </Pressable>
     );
   }
-  function info(g: Group) {
-    const color = tone(groupFace(g).bucket, p);
-    const events = g.items
-      .flatMap((i) => [
-        {
-          at: i.source === 'GitHub' ? i.revision : i.created || '',
-          label: i.source + (i.source === '飞书' ? ' 创建' : ' 更新'),
-          due: false,
-        },
-        { at: i.due, label: '飞书截止', due: true },
-      ])
-      .filter((e) => Number.isFinite(Date.parse(e.at)))
-      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    return (
+  const info = (g: Group) =>
+    alone(g) ? (
+      card(g.items[0])
+    ) : (
       <>
-        <View style={{ gap: 8 }}>
-          <View style={{ ...wrap, gap: 7 }}>
-            <Glyph mark={groupFace(g).mark} color={color.mark} cut={p.bg} />
-            <Text style={{ color: color.text, fontSize: 12.5, lineHeight: 18, fontWeight: '600' }}>
-              {[...new Set([g.status, g.age, g.stage].filter(Boolean))].join(' · ')}
-            </Text>
-          </View>
+        <View style={{ gap: 6 }}>
           <Text accessibilityRole="header" selectable style={{ ...type.title, color: p.ink }}>
-            {g.title}
+            {titleOf(g)}
+          </Text>
+          <Text style={{ ...type.body, color: p.muted }}>
+            下一步：{g.action}
+            {g.paused && g.schedule ? `，${shortDate(g.schedule.until)} 恢复提醒` : ''}
           </Text>
         </View>
-        <View style={{ borderWidth: 1, borderColor: p.strong, borderRadius: 8 }}>
-          <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 2 }}>
-            <Text style={{ color: p.sub, fontSize: 12.5, lineHeight: 18, fontWeight: '600' }}>下一步</Text>
-            <Text style={{ ...type.body, color: p.ink }}>{g.action}</Text>
-            {g.paused && <Text style={muted}>{new Date(g.schedule!.until).toLocaleString()} 恢复提醒</Text>}
-          </View>
-          <View style={{ ...wrap, padding: 10, borderTopWidth: 1, borderTopColor: p.line }}>
-            <Button
-              label={g.focus ? '取消关注' : '加入今日关注'}
-              icon="star"
-              onPress={() => arrange([g], g.focus ? '恢复' : '关注')}
-              disabled={locked}
-              p={p}
-              small
-            />
-            {!g.urgent && (
-              <Button
-                label={g.paused ? '恢复提醒' : '延后 1 天'}
-                icon="clock"
-                onPress={() => arrange([g], g.paused ? '恢复' : '延后')}
-                disabled={locked}
-                p={p}
-                small
-              />
-            )}
-            <Text style={{ ...muted, paddingLeft: 4 }}>只影响本工作台，原截止日期不变</Text>
-          </View>
-        </View>
-        <Section
-          title={g.items.length > 1 ? '关联事项 · ' + g.items.length + ' 条来源记录' : '来源与操作'}
-          p={p}
-        >
-          {g.items.length > 1 && <Text style={muted}>按标题与编号关联，请核对原文。各来源单独操作。</Text>}
-          {g.items.map((i) => (
-            <View key={i.id} style={{ paddingTop: 12, borderTopWidth: 1, borderTopColor: p.line }}>
-              {card(i, g.title)}
-            </View>
-          ))}
-        </Section>
-        {events.length > 0 && (
-          <Section title="时间线" p={p} gap={4}>
-            {events.map((e, j) => (
-              <View key={j} style={{ flexDirection: 'row', gap: 10, height: 28 }}>
-                <View style={{ width: 14, alignItems: 'center' }}>
-                  <View style={{ width: 1, height: 10, backgroundColor: j ? p.strong : 'transparent' }} />
-                  <View
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: 4,
-                      borderWidth: 1.5,
-                      borderColor: e.due && g.age ? tone('blocked', p).mark : p.muted,
-                    }}
-                  />
-                  <View
-                    style={{
-                      width: 1,
-                      flex: 1,
-                      backgroundColor: j < events.length - 1 ? p.strong : 'transparent',
-                    }}
-                  />
-                </View>
-                <Text style={{ ...type.code, lineHeight: 28, color: p.muted, width: 84 }}>
-                  {new Date(e.at).toLocaleDateString()}
-                </Text>
-                <Text numberOfLines={1} style={{ ...type.meta, lineHeight: 28, color: p.sub, flex: 1 }}>
-                  {e.label}
-                </Text>
+        {g.items.length > 1 ? (
+          <Section title={g.items.length + ' 条来源记录'} p={p} gap={0}>
+            <Text style={muted}>按标题与编号关联，请核对原文。各来源单独操作。</Text>
+            {g.items.map((i) => (
+              <View
+                key={i.id}
+                style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: p.line }}
+              >
+                {card(i, g.title, g.project)}
               </View>
             ))}
           </Section>
+        ) : (
+          card(g.items[0], g.title, g.project)
         )}
       </>
     );
-  }
-  const actions = (
-    <View style={{ ...row, gap: 4, marginLeft: 'auto', flexShrink: 1, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ ...type.code, color: p.muted, flexShrink: 1, marginRight: 4 }}>
-        {sync}
-      </Text>
-      <Button label="验收记录" icon="history" kind="ghost" onPress={history} disabled={locked} p={p} />
-      <IconButton label="刷新" icon="refresh" onPress={refresh} disabled={locked} p={p} size={30} />
-    </View>
+  const status = (
+    <PageStatus
+      p={p}
+      narrow={narrow}
+      busy={syncing}
+      sources={sources}
+      word={sources.some((s) => s.level === 'error') ? '部分来源不可用' : undefined}
+      at={at}
+      onRefresh={refresh}
+      disabled={locked}
+      keys={keys}
+      notes={[
+        'GitHub Issue、飞书任务和 Paseo 会话合并显示，标题里编号相同的归为一条。',
+        '关注和延后只存在本工作台，不改原截止日期。',
+      ]}
+    />
   );
+  // 选项后面的数量按当前分页统计，点了就能看到这么多条。
+  const facet = (
+    key: 'source' | 'lane' | 'project',
+    of: (g: Group) => string[],
+    fixed?: readonly string[],
+  ): Filter['options'] => {
+    const counts = new Map<string, number>(fixed?.map((x) => [x, 0]));
+    if (filtersOpen)
+      for (const g of membersOf(view, found(key)))
+        for (const x of new Set(of(g))) if (!fixed || counts.has(x)) counts.set(x, (counts.get(x) ?? 0) + 1);
+    if (scope[key] && !counts.has(scope[key])) counts.set(scope[key], 0);
+    const all = [...counts];
+    if (!fixed) all.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const name = { source: '来源', lane: '状态', project: '项目' }[key];
+    return [
+      { key: '', text: '全部' },
+      ...all.map(([x, n]) => ({ key: x, text: filtersOpen ? `${x} ${n}` : x, label: `${name}：${x}` })),
+    ];
+  };
+  const pages = partsOf(view, current),
+    parted = view === '到期复查' || (board && compact);
+  const filters: Filter[] = [
+    {
+      key: 'source',
+      label: '来源',
+      options: facet('source', (g) => g.items.map((i) => i.source), ['GitHub', '飞书', 'Paseo']),
+      value: scope.source,
+      none: '',
+      onChange: (source) => patch({ source }),
+    },
+    {
+      key: 'lane',
+      label: '状态',
+      options: facet('lane', (g) => [g.lane], [...lanes, '已延后', '暂缓与备选']),
+      value: scope.lane,
+      none: '',
+      onChange: (lane) => patch({ lane }),
+    },
+    ...(parted
+      ? [
+          {
+            key: 'part',
+            label: board ? '阶段' : '到期',
+            options: [
+              { key: '', text: '全部' },
+              ...pages.map((x) => ({
+                key: x.title,
+                text: filtersOpen ? `${x.title} ${x.rows.length}` : x.title,
+                label: x.title,
+              })),
+            ],
+            value: scope.part,
+            none: '',
+            onChange: (part: string) => patch({ part }),
+          },
+        ]
+      : []),
+    {
+      key: 'project',
+      label: '项目',
+      options: facet('project', (g) => [g.project]),
+      value: scope.project,
+      none: '',
+      onChange: (project) => patch({ project }),
+    },
+  ];
+  const reset = () => patch(everything),
+    filtered = Object.values(scope).some(Boolean);
   const toolbar = (
-    <View
-      style={{
-        ...row,
-        flexWrap: 'wrap',
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        borderBottomWidth: 1,
-        borderBottomColor: p.line,
-      }}
+    <Toolbar
+      p={p}
+      narrow={stacked}
+      tabs={
+        <Segmented
+          items={views.map((name) => ({ key: name, text: name, count: membersOf(name, current).length }))}
+          value={view}
+          onChange={go}
+          disabled={locked}
+          p={p}
+        />
+      }
     >
-      {compact && actions}
-      <View
-        style={{
-          ...row,
-          flexGrow: 1,
-          flexShrink: 1,
-          flexBasis: compact ? '100%' : 260,
-          maxWidth: compact ? undefined : 380,
-          minWidth: 0,
-        }}
-      >
-        <SearchBox
-          input={search}
-          label="搜索事项"
-          placeholder="搜索标题、编号或标签"
-          value={query}
-          onChange={(text) => {
-            if (!query && text && view === '今日关注') go('全部事项');
-            else clear();
-            setQuery(text);
+      <SearchBox
+        input={search}
+        label="搜索事项"
+        placeholder="搜索标题、编号或标签"
+        value={scope.query}
+        onChange={(query) => patch({ query })}
+        disabled={locked}
+        p={p}
+        narrow={stacked}
+      />
+      <FilterButton
+        filters={filters}
+        open={filtersOpen}
+        onPress={() => showFilters(!filtersOpen)}
+        p={p}
+        disabled={locked}
+      />
+      {board ? (
+        <Button label="验收记录" icon="history" onPress={history} disabled={locked} p={p} />
+      ) : (
+        <Button
+          label={batch ? '退出多选' : '多选'}
+          icon="checks"
+          selected={batch}
+          onPress={() => {
+            setBatch(!batch);
+            check([]);
           }}
           disabled={locked}
           p={p}
         />
-        {!wide && (
-          <Button
-            label={filters ? '收起筛选' : source === '全部来源' ? '筛选' : source}
-            icon="filter"
-            onPress={() => showFilters(!filters)}
-            selected={filters || source !== '全部来源'}
-            expanded={filters}
-            disabled={locked}
-            p={p}
-          />
-        )}
-      </View>
-      {wide && <View style={{ ...row, gap: 6 }}>{sources}</View>}
-      {!compact && actions}
-    </View>
+      )}
+      {!web && status}
+    </Toolbar>
   );
-  const strip = (children: ReactNode) => (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: p.line }}
-      contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 7 }}
-    >
-      {children}
-    </ScrollView>
-  );
-  const chip = (text: string, active: boolean, fn: () => void, label = text) => (
-    <Chip key={text} text={text} label={label} active={active} disabled={locked} onPress={fn} p={p} />
-  );
-  const head = (
-    <View
-      style={{
-        ...row,
-        minHeight: 40,
-        paddingLeft: 16,
-        paddingRight: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: p.line,
-      }}
-    >
-      <Text
-        accessibilityRole="header"
-        accessibilityLabel={view + ' · ' + visible.length}
-        numberOfLines={1}
-        style={{ ...type.heading, color: p.ink }}
-      >
-        {view}
-      </Text>
-      <Text style={{ ...type.code, color: p.muted }}>{visible.length}</Text>
-      <View style={{ flex: 1 }} />
-      <View style={{ flexDirection: 'row', gap: 6 }}>
-        {!!project && !wide && (
-          <Button
-            label={'清除项目 ' + project}
-            text={project.length > 12 ? project.slice(0, 11) + '…' : project}
-            trailing="close"
-            onPress={() => {
-              setProject('');
-              clear();
-            }}
-            disabled={locked}
-            p={p}
-            small
-          />
-        )}
-        {!board && (
-          <Button
-            label={batch ? '退出多选' : '多选'}
-            icon="checks"
-            kind="ghost"
-            selected={batch}
-            onPress={() => {
-              setBatch(!batch);
-              check([]);
-            }}
-            disabled={locked}
-            p={p}
-            small
-          />
-        )}
-      </View>
-    </View>
-  );
+  const bar = {
+    ...wrap,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: p.line,
+    backgroundColor: p.panel,
+  } as const;
   const batchBar = batch && (
-    <View
-      style={{
-        ...wrap,
-        gap: 6,
-        paddingLeft: 16,
-        paddingRight: 10,
-        paddingVertical: 9,
-        borderTopWidth: 1,
-        borderTopColor: p.line,
-        backgroundColor: p.panel,
-      }}
-    >
-      <Text style={{ ...type.code, color: p.sub, flexGrow: 1 }}>
-        已选 {targets.length} / 20 组 · 仅调整本地提醒
-      </Text>
+    <View style={bar}>
+      <Text style={{ ...type.code, color: p.sub, flexGrow: 1 }}>已选 {targets.length} / 20 组</Text>
       {[1, 7].map((n) => (
         <Button
           key={n}
@@ -659,87 +630,101 @@ export function InboxDesk({
   );
   const kanban = (
     <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
-      {stages.map((s, n) => {
-        const col = pool.filter((g) => g.stage === s);
-        return (
-          <View
-            key={s}
-            testID="kanban-column"
-            // 定宽起步、等分余量；不能用 flexBasis: 0，横向滚动容器会按最长标题把列撑开。
-            style={{
-              flexGrow: 1,
-              width: 240,
-              borderRightWidth: n < stages.length - 1 ? 1 : 0,
-              borderRightColor: p.line,
-            }}
-          >
-            <View style={{ ...row, height: 36, paddingHorizontal: 12 }}>
-              <Text style={{ color: p.ink, fontSize: 12.5, lineHeight: 18, fontWeight: '600' }}>{s}</Text>
-              <Text style={{ ...type.code, color: p.muted }}>{col.length}</Text>
-            </View>
-            <ScrollView contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 18 }}>
-              {col.map((g) => line(g, true))}
-            </ScrollView>
+      {parts.map((x, n) => (
+        <View
+          key={x.title}
+          testID="kanban-column"
+          // 定宽起步、等分余量；不能用 flexBasis: 0，横向滚动容器会按最长标题把列撑开。
+          style={{
+            flexGrow: 1,
+            width: 210,
+            borderRightWidth: n < parts.length - 1 ? 1 : 0,
+            borderRightColor: p.line,
+          }}
+        >
+          <View style={{ ...row, height: 36, paddingHorizontal: 12 }}>
+            <Text style={{ color: p.ink, fontSize: 12.5, lineHeight: 18, fontWeight: '600' }}>{x.title}</Text>
+            <Text style={{ ...type.code, color: p.muted }}>{x.rows.length}</Text>
           </View>
-        );
-      })}
+          <ScrollView contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 18 }}>
+            {x.rows.map((g) => line(g, true))}
+          </ScrollView>
+        </View>
+      ))}
     </ScrollView>
   );
+  let left = limit;
   const listing = (
     <ScrollView ref={list} style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
-      {!visible.length && (
-        <Empty title="这个范围内暂无事项" note="可切换至全部事项，或清除项目、来源与搜索条件。" p={p}>
-          <View style={{ paddingTop: 10 }}>
-            <Button
-              label="查看全部事项"
-              onPress={() => {
-                setQuery('');
-                setSource('全部来源');
-                setProject('');
-                go('全部事项');
-              }}
-              disabled={locked}
-              p={p}
-            />
+      {!!waiting && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${waiting} 个会话在等你，去收件箱处理`}
+          disabled={locked}
+          onPress={() => inbox()}
+          style={({ pressed, hovered }: Press) => ({
+            ...row,
+            gap: 10,
+            height: 44,
+            paddingLeft: 16,
+            paddingRight: 14,
+            borderBottomWidth: 1,
+            borderBottomColor: p.line,
+            backgroundColor: pressed || hovered ? p.panel : 'transparent',
+          })}
+        >
+          <Glyph mark="decision" color={tone('decision', p).mark} cut={p.bg} />
+          <Text style={{ ...type.row, color: p.ink, flex: 1 }}>{waiting} 个会话在等你</Text>
+          <Text style={muted}>去收件箱处理</Text>
+          <Icon name="right" color={p.muted} size={12} />
+        </Pressable>
+      )}
+      {parts.map((x) => {
+        const shown = x.rows.slice(0, Math.max(0, left));
+        left -= x.rows.length;
+        return (
+          !!shown.length && (
+            <View key={x.title}>
+              {!!x.title && <GroupBar title={x.title} count={x.rows.length} note={x.note} p={p} />}
+              {shown.map((g) => line(g))}
+            </View>
+          )
+        );
+      })}
+      {!visible.length && !waiting && (
+        <Empty
+          title={
+            syncing && !filtered
+              ? '正在读取事项…'
+              : filtered
+                ? '没有匹配的事项'
+                : view === '今日关注'
+                  ? '今天没有要关注的事项'
+                  : '这里暂时没有事项'
+          }
+          note={filtered && view !== '全部' && current.length ? '别的分页里有匹配的事项。' : undefined}
+          p={p}
+        >
+          <View style={{ ...row, paddingTop: 8 }}>
+            {view !== '全部' && !!current.length && (
+              <Button
+                label={`查看全部 ${current.length} 条`}
+                onPress={() => go('全部')}
+                disabled={locked}
+                p={p}
+                small
+              />
+            )}
+            {filtered && (
+              <Button label="清除筛选" kind="ghost" onPress={reset} disabled={locked} p={p} small />
+            )}
           </View>
         </Empty>
       )}
-      {visible.slice(0, limit).map((g) => (
-        <View key={g.key}>
-          {view === '今日关注' && suggested[0] === g && (
-            <View
-              style={{
-                ...sticky(),
-                ...row,
-                height: 30,
-                paddingHorizontal: 16,
-                backgroundColor: p.panel,
-                borderBottomWidth: 1,
-                borderBottomColor: p.line,
-              }}
-            >
-              <Text style={{ color: p.sub, fontSize: 12.5, lineHeight: 18, fontWeight: '600' }}>建议核查</Text>
-              <Text style={muted}>按标签筛选，最多展示 5 组</Text>
-            </View>
-          )}
-          {line(g)}
-        </View>
-      ))}
-      <View style={{ padding: 8 }}>
-        {view === '今日关注' && suggested.length > 5 && (
+      {visible.length > limit && (
+        <View style={{ padding: 8 }}>
           <Button
-            label="查看验收看板"
-            trailing="right"
-            kind="ghost"
-            onPress={() => go('验收看板')}
-            disabled={locked}
-            p={p}
-            small
-          />
-        )}
-        {visible.length > limit && (
-          <Button
-            label="再显示 40 组"
+            label="再显示 40 条"
             trailing="down"
             kind="ghost"
             onPress={() => setLimit(limit + 40)}
@@ -747,8 +732,8 @@ export function InboxDesk({
             p={p}
             small
           />
-        )}
-      </View>
+        </View>
+      )}
     </ScrollView>
   );
   const closable = compact || board;
@@ -756,7 +741,7 @@ export function InboxDesk({
     <View
       testID="desk-detail"
       style={{
-        ...(compact ? { flex: 1 } : board ? { width: 400 } : { flex: 1.2 }),
+        ...(compact ? { flex: 1 } : board ? { width: 400 } : { flex: 1.3 }),
         minWidth: 0,
         backgroundColor: p.bg,
         borderLeftWidth: compact ? 0 : 1,
@@ -766,9 +751,9 @@ export function InboxDesk({
       <View
         style={{
           ...row,
-          gap: 4,
+          gap: 7,
           height: 44,
-          paddingLeft: closable && !form ? 8 : 24,
+          paddingLeft: closable && !form ? 8 : 28,
           paddingRight: 10,
           borderBottomWidth: 1,
           borderBottomColor: p.line,
@@ -784,28 +769,40 @@ export function InboxDesk({
             size={32}
           />
         )}
+        {!form && !!selected && (
+          <>
+            <Glyph mark={face(selected).mark} color={tone(face(selected).bucket, p).mark} cut={p.bg} />
+            <Text
+              numberOfLines={1}
+              style={{
+                color: tone(face(selected).bucket, p).text,
+                fontSize: 12.5,
+                lineHeight: 18,
+                fontWeight: '600',
+              }}
+            >
+              {board ? selected.stage : selected.lane === '到期复查' ? selected.age : selected.status}
+            </Text>
+          </>
+        )}
         <Text numberOfLines={1} style={{ ...type.code, color: p.muted, flex: 1, minWidth: 0 }}>
-          {place ?? '事项详情'}
-          {!place && !!selected && (
-            <>
-              <Text style={{ color: p.faint }}> / </Text>
-              {selected.project}
-            </>
-          )}
+          {place ?? selected?.project}
         </Text>
         {!form && ordered && position >= 0 && (
           <>
-            <Text style={{ ...type.code, color: p.muted, marginRight: 4 }}>
+            <Text style={{ ...type.code, color: p.muted }}>
               {position + 1} / {visible.length}
             </Text>
-            <IconButton label="上一条" icon="up" onPress={() => step(-1)} disabled={position < 1} p={p} />
-            <IconButton
-              label="下一条"
-              icon="down"
-              onPress={() => step(1)}
-              disabled={position >= visible.length - 1}
-              p={p}
-            />
+            <View style={{ flexDirection: 'row' }}>
+              <IconButton label="上一条" icon="up" onPress={() => step(-1)} disabled={position < 1} p={p} />
+              <IconButton
+                label="下一条"
+                icon="down"
+                onPress={() => step(1)}
+                disabled={position >= visible.length - 1}
+                p={p}
+              />
+            </View>
           </>
         )}
       </View>
@@ -813,41 +810,57 @@ export function InboxDesk({
         ref={detail}
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: compact || board ? 16 : 24,
-          paddingTop: compact ? 16 : 20,
-          paddingBottom: 40,
+          paddingHorizontal: compact || board ? 16 : 28,
+          paddingTop: compact ? 16 : 22,
+          paddingBottom: 28,
           gap: 20,
           width: '100%',
-          maxWidth: 760,
+          maxWidth: 840,
         }}
         keyboardShouldPersistTaps="handled"
       >
         {form || (selected && info(selected))}
       </ScrollView>
+      {!form && !!selected && (
+        <View style={bar}>
+          {!!task && (
+            <>
+              <Button
+                label="在收件箱处理"
+                onPress={() => inbox(task)}
+                disabled={locked || !!task.stale}
+                p={p}
+                kind="primary"
+              />
+              <Button label="打开会话" trailing="open" onPress={() => open(task)} disabled={locked} p={p} />
+            </>
+          )}
+          <Button
+            label={selected.focus ? '取消关注' : '加入今日关注'}
+            icon="star"
+            onPress={() => arrange([selected], selected.focus ? '恢复' : '关注')}
+            disabled={locked}
+            p={p}
+          />
+          {!selected.urgent && (
+            <Button
+              label={selected.paused ? '恢复提醒' : '延后提醒 1 天'}
+              icon="clock"
+              onPress={() => arrange([selected], selected.paused ? '恢复' : '延后')}
+              disabled={locked}
+              p={p}
+            />
+          )}
+        </View>
+      )}
     </View>
   );
-  const covered = compact && side;
   return (
-    <View
-      ref={root}
-      nativeID="wb-desk"
-      onLayout={onWidth}
-      style={{ flex: 1, backgroundColor: p.bg }}
-    >
+    <View ref={root} nativeID="wb-desk" onLayout={onWidth} style={{ flex: 1, backgroundColor: p.bg }}>
       <Sheet p={p} scope="wb-desk" />
+      {web && status}
       {!covered && toolbar}
-      {!covered &&
-        !wide &&
-        strip(nav.map((n) => chip(n + ' ' + count(n), view === n, () => go(n), n)))}
-      {!covered && !wide && filters && (
-        <ScrollView
-          style={{ flexGrow: 0, maxHeight: 300, borderBottomWidth: 1, borderBottomColor: p.line }}
-          contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 10, paddingBottom: 8, gap: 1 }}
-        >
-          <View style={{ ...wrap, gap: 6, paddingHorizontal: 4 }}>{sources}</View>
-          {projectMenu}
-        </ScrollView>
-      )}
+      {!covered && <Filters filters={filters} open={filtersOpen} onReset={reset} p={p} disabled={locked} />}
       {!!problem && (
         <View style={{ paddingHorizontal: 12, paddingTop: 10 }}>
           <Notice kind="blocked" p={p} alert>
@@ -857,67 +870,12 @@ export function InboxDesk({
       )}
       {notice}
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
-        {wide && (
-          <ScrollView
-            testID="desk-rail"
-            style={{
-              width: 216,
-              flexGrow: 0,
-              backgroundColor: p.panel,
-              borderRightWidth: 1,
-              borderRightColor: p.line,
-            }}
-            contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16, gap: 1 }}
-          >
-            <NavTitle p={p}>视图</NavTitle>
-            {views.map(([name, icon]) =>
-              menu(
-                name,
-                count(name),
-                view === name && !(name === '全部事项' && project),
-                () => go(name),
-                <Icon name={icon} color={p.muted} size={13} />,
-              ),
-            )}
-            <NavTitle p={p}>状态</NavTitle>
-            {nav
-              .slice(views.length)
-              .map((name) => menu(name, count(name), view === name, () => go(name), sign(name, !count(name))))}
-            {projectMenu}
-          </ScrollView>
-        )}
         <View style={{ flex: 1, minWidth: 0, display: covered ? 'none' : 'flex' }}>
-          {head}
-          {view === '到期复查' &&
-            strip(
-              ages.map((a) =>
-                chip(a + ' ' + pool.filter((g) => g.age === a).length, a === age, () => {
-                  clear();
-                  setAge(a === age ? '' : a);
-                }),
-              ),
-            )}
-          {board &&
-            compact &&
-            strip(
-              stages.map((s) =>
-                chip(s + ' ' + pool.filter((g) => g.stage === s).length, stage === s, () => {
-                  clear();
-                  setStage(stage === s ? '' : s);
-                }),
-              ),
-            )}
           {board && !compact ? kanban : listing}
           {batchBar}
         </View>
         {inspector}
       </View>
-      {wide && (
-        <StatusBar text="GitHub Issue、飞书任务和 Paseo 会话合并显示；关注和延后只存在本工作台" p={p}>
-          {!batch && !board && <Hint keys={['J', 'K']} text="上下移动" p={p} />}
-          <Hint keys={['/']} text="搜索" p={p} />
-        </StatusBar>
-      )}
     </View>
   );
 }

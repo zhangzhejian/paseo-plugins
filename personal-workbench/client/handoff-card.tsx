@@ -6,27 +6,28 @@ import type {Bucket} from '../shared/model';
 import {when} from '../shared/time';
 import {Glyph,Icon} from './icons';
 import {mono,tone,type,type Palette} from './theme';
-import {Disclosure,Line,Section,selectedState,Tag,type Press} from './ui';
+import {Button,Disclosure,Line,Section,selectedState,Tag,type Press} from './ui';
 
 const statusBucket:Record<HandoffEntry['card']['status'],Bucket>={decide:'decision',act:'action',blocked:'blocked',progress:'running',delivered:'review',discussion:'unknown'};
 
 /**
  * 交接卡：先结果，再要用户做的事，最后是记录。左侧标记列一眼区分有证据、只是自述、没做和挂起。
- * 传入 `onPick` 时选项可以点选，只用来生成回复草稿。
+ * 传入 `onPick` 时选项可以点选，只用来生成回复草稿；`bare` 用在已经写明状态和时间的页面里。
  */
-export function HandoffCardView({entry,p,fresh=true,picks={},onPick}:{entry:HandoffEntry;p:Palette;fresh?:boolean;picks?:Record<number,string>;onPick?:(decision:number,label:string)=>void}){
- const c=entry.card,[recordOpen,setRecordOpen]=useState(false),[openContext,setOpenContext]=useState<number|null>(null);
+export function HandoffCardView({entry,p,fresh=true,bare=false,picks={},onPick}:{entry:HandoffEntry;p:Palette;fresh?:boolean;bare?:boolean;picks?:Record<number,string>;onPick?:(decision:number,label:string)=>void}){
+ const c=entry.card,[recordOpen,setRecordOpen]=useState(false),[proofOpen,setProofOpen]=useState(false),[openContext,setOpenContext]=useState<number|null>(null);
  const body={...type.body,color:p.ink},sub={...type.meta,color:p.muted},status=tone(statusBucket[c.status],p),proven=c.done.filter(d=>d.verified).length;
- const entryLine=(mark:ReactNode,text:string,detail?:string,code=false)=><Line mark={mark}><Text selectable style={body}>{text}</Text>{!!detail&&<Text selectable style={code?{...type.code,color:p.muted}:sub}>{detail}</Text>}</Line>;
+ const entryLine=(mark:ReactNode,text:string,detail?:string,clip=false)=><Line mark={mark}><Text selectable style={body}>{text}</Text>{!!detail&&<Text selectable numberOfLines={clip?1:undefined} style={sub}>{detail}</Text>}</Line>;
  const pair=(label:string,text:string)=><View style={{flexDirection:'row',gap:10}}><Text style={{...sub,width:56,flexShrink:0}}>{label}</Text><Text selectable style={{...sub,color:p.sub,flex:1,minWidth:0}}>{text}</Text></View>;
  return <View testID="handoff-card" style={{gap:20}}>
   <View style={{gap:6}}>
-   <View style={{flexDirection:'row',flexWrap:'wrap',columnGap:10,rowGap:2,alignItems:'baseline'}}>
+   {!bare&&<View style={{flexDirection:'row',flexWrap:'wrap',columnGap:10,rowGap:2,alignItems:'baseline'}}>
     <Text style={{color:status.text,fontSize:12,lineHeight:18,fontWeight:'600'}}>交接卡 · {statusLabels[c.status]}</Text>
-    <Text style={{...type.code,fontSize:11,color:p.muted}}>{when(entry.at)}{entry.source==='fork'?' · Agent 没有交卡，由分叉会话补写':''}{fresh?'':' · 这是上一轮的卡，会话之后有新动作'}</Text>
-   </View>
+    <Text style={{...type.code,fontSize:11,color:p.muted}}>{when(entry.at)}{fresh?'':' · 这是上一轮的卡，会话之后有新动作'}</Text>
+   </View>}
    <Text selectable accessibilityRole="header" style={{color:p.ink,...type.title}}>{c.headline}</Text>
    <Text selectable style={sub}>你当时要：{c.request}</Text>
+   {entry.source==='fork'&&<Text style={sub}>Agent 没有交卡，这张由分叉会话补写。</Text>}
   </View>
 
   {c.decisions.map((d,i)=><View key={i} style={{borderWidth:1,borderColor:p.strong,borderRadius:8,overflow:'hidden'}}>
@@ -47,8 +48,8 @@ export function HandoffCardView({entry,p,fresh=true,picks={},onPick}:{entry:Hand
 
   {!!c.actions.length&&<Section title="要你亲手做" p={p}>{c.actions.map((a,i)=><View key={i}>{entryLine(<Glyph mark="action" color={tone('action',p).mark} cut={p.bg}/>,a.step,`为什么要你来：${a.whyYou}`)}</View>)}</Section>}
   {c.status==='progress'&&!!c.nextUpdateBy&&<View style={{flexDirection:'row',alignItems:'center',gap:8}}><Icon name="clock" color={p.muted}/><Text style={sub}>最晚汇报时间：{c.nextUpdateBy==='未约定'?'未约定':when(c.nextUpdateBy)}</Text></View>}
-  {!!c.done.length&&<Section title="做了什么" count={[proven?`有证据 ${proven}`:'',c.done.length-proven?`自述 ${c.done.length-proven}`:''].filter(Boolean).join(' · ')} p={p}>
-   {c.done.map((d,i)=><View key={i}>{entryLine(d.verified?<Glyph mark="accepted" color={tone('accepted',p).mark} cut={p.bg}/>:<Glyph mark="unknown" color={p.faint} cut={p.bg}/>,d.text,d.verified?d.evidence:undefined,true)}</View>)}
+  {!!c.done.length&&<Section title="做了什么" count={[proven?`有证据 ${proven}`:'',c.done.length-proven?`自述 ${c.done.length-proven}`:''].filter(Boolean).join(' · ')} p={p} right={!!proven&&<Button label={proofOpen?'收起证据':'展开证据'} onPress={()=>setProofOpen(v=>!v)} expanded={proofOpen} p={p} kind="ghost" small/>}>
+   {c.done.map((d,i)=><View key={i}>{entryLine(d.verified?<Glyph mark="accepted" color={tone('accepted',p).mark} cut={p.bg}/>:<Glyph mark="unknown" color={p.faint} cut={p.bg}/>,d.text,d.verified?d.evidence:undefined,!proofOpen)}</View>)}
   </Section>}
   {!!c.notDone.length&&<Section title="没做的事" p={p}>{c.notDone.map((d,i)=><View key={i}>{entryLine(<Icon name="close" color={p.muted}/>,d.text,`原因：${d.why}`)}</View>)}</Section>}
   {(!!c.parked.length||!!c.terms.length)&&(()=>{const text=`${recordOpen?'收起':'展开'}${c.parked.length?`挂起事项 ${c.parked.length} 项`:''}${c.parked.length&&c.terms.length?'、':''}${c.terms.length?`术语 ${c.terms.length} 个`:''}`;return <Disclosure label={text} open={recordOpen} onPress={()=>setRecordOpen(v=>!v)} p={p}>

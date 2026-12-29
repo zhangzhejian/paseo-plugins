@@ -1,4 +1,4 @@
-// 闪动检查：数据刷新、暂停与恢复、换序、改变窗口宽度时，队列和指挥舱都不能变透明、重播入场动画或重画点阵；切换视图和页面时第一帧就要到位。
+// 闪动检查：数据刷新、暂停与恢复、换序、改变窗口宽度时，清单和指挥舱都不能变透明、重播入场动画或重画点阵；切换分页和页面时第一帧就要到位。
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -19,7 +19,7 @@ async function watch(page,name,change,{allow=[],wait=700}={}){
   let frame;
   (function tick(){
    sample.frames++;
-   const nodes=root.querySelectorAll('[data-testid="cockpit"],[data-testid="cockpit-hero"],[data-testid="cockpit-count"],[data-testid="cockpit-projects"],[data-testid="cockpit-log"],[data-testid="task-row"],[data-testid="matrix-hero"],[data-testid="matrix-strip"]');
+   const nodes=root.querySelectorAll('[data-testid="cockpit"],[data-testid="cockpit-hero"],[data-testid="cockpit-projects"],[data-testid="task-row"],[data-testid="matrix-hero"]');
    if(!nodes.length)sample.hidden??='没有内容';
    for(const node of nodes){const style=getComputedStyle(node);if(!node.getClientRects().length||style.visibility!=='visible'||Number(style.opacity)<1)sample.hidden??=node.dataset.testid;}
    frame=requestAnimationFrame(tick);
@@ -40,9 +40,9 @@ async function cockpit(){
  try{
   await page.setViewportSize(viewport);await page.goto(new URL('/?busy&home&dark',base).href);await page.emulateMedia({reducedMotion:'no-preference'});
   await page.getByRole('button',{name:'暂停指挥舱动效',exact:true}).waitFor();await page.waitForTimeout(900);
-  // 只改标题的 60 次连续刷新：文字更新，但点阵不重画、动画不重播。
-  result.refresh=await watch(page,'连续刷新',async()=>{for(let i=0;i<60;i++){await update(page,'busy-28',{title:'Live update '+i});await page.waitForTimeout(50);}});
-  await page.getByRole('button',{name:'打开任务：Live update 59',exact:true}).waitFor();assert.equal(result.refresh.redraws,0,'标题变化不应重画点阵');
+  // 只改结论文字的 60 次连续刷新：点阵不重画、动画不重播。
+  result.refresh=await watch(page,'连续刷新',async()=>{for(let i=0;i<60;i++){await update(page,'busy-28',{summary:'Live update '+i});await page.waitForTimeout(50);}});
+  assert.equal(result.refresh.redraws,0,'文字变化不应重画点阵');
   // 循环首尾必须连续：呼吸亮度相同，扫光在两端都处于画面之外。
   const seams=await page.getByTestId('matrix-hero').evaluate(box=>{
    const at=(el,when,read)=>{const a=el.getAnimations()[0],t=a.effect.getTiming();a.pause();a.currentTime=when==='end'?Number(t.duration)-1:1;const value=read();a.play();return value;};
@@ -52,8 +52,8 @@ async function cockpit(){
   assert.ok(Math.abs(seams.breathe[0]-seams.breathe[1])<.02,'呼吸循环首尾亮度应连续');assert.deepEqual(seams.scan,[true,true],'扫光应在画面外开始和结束');result.seams=seams;
   const loops=['matrix-live','matrix-scan','wb-hero-hold','running-spinner'];// 循环动效重新开始是预期的，其余都不行
   result.resume=await watch(page,'暂停再开启',async()=>{await page.getByRole('button',{name:'暂停指挥舱动效',exact:true}).click();await page.getByRole('button',{name:'开启指挥舱动效',exact:true}).click();},{allow:loops});
-  result.reduce=await watch(page,'系统减少动态效果开关切换',async()=>{await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(150);await page.emulateMedia({reducedMotion:'no-preference'});},{allow:[...loops,'attention-ripple']});
-  result.reorder=await watch(page,'任务插到第一条并加入新项目',async()=>{await update(page,'busy-2',{bucket:'decision',status:'idle',title:'Newest decision',updatedAt:new Date(0).toISOString(),project:'/Projects/flash-check'});await page.getByRole('button',{name:'项目：flash-check',exact:true}).waitFor();},{allow:[...loops,'change-flash','count-motion','attention-ripple']});
+  result.reduce=await watch(page,'系统减少动态效果开关切换',async()=>{await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(150);await page.emulateMedia({reducedMotion:'no-preference'});},{allow:loops});
+  result.reorder=await watch(page,'任务插到第一条并加入新项目',async()=>{await update(page,'busy-2',{bucket:'decision',status:'idle',title:'Newest decision',updatedAt:new Date(0).toISOString(),project:'/Projects/flash-check'});await page.getByRole('button',{name:'项目：flash-check',exact:true}).waitFor();},{allow:[...loops,'change-flash','count-motion']});
   // 缩小再放大窗口：不重建指挥舱，点阵回到完全相同的画面。
   const deck=await page.getByTestId('cockpit').elementHandle(),original=await pixels(page);
   for(const width of [1280,960]){
@@ -62,19 +62,20 @@ async function cockpit(){
    await page.setViewportSize(viewport);await page.waitForTimeout(120);assert.deepEqual(await pixels(page),original,'恢复宽度后点阵应与原来一致');
   }
   await page.screenshot({path:`${out}/after.png`});
+  await page.getByRole('tab',{name:/^全部/}).click();await page.getByRole('button',{name:'查看：Live update 59',exact:true}).waitFor();
  }finally{await page.close();}
 }
 async function queue(){
  const page=await browser.contexts()[0].newPage();
  try{
   await page.setViewportSize({width:1440,height:1000});await page.goto(new URL('/?queue&cards&busy&dark',base).href);await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.getByTestId('matrix-strip').waitFor();await page.getByTestId('task-detail').waitFor();await page.waitForTimeout(900);
+  await page.getByTestId('task-row').first().waitFor();await page.getByTestId('task-detail').waitFor();await page.waitForTimeout(900);
   const detail=await page.getByTestId('task-detail').elementHandle();
-  result.queue=await watch(page,'队列连续刷新',async()=>{for(let i=0;i<40;i++){await update(page,'busy-28',{title:'Queue update '+i});await page.waitForTimeout(50);}});
+  result.queue=await watch(page,'清单连续刷新',async()=>{for(let i=0;i<40;i++){await update(page,'busy-28',{summary:'Queue update '+i});await page.waitForTimeout(50);}});
   await page.getByText('Queue update 39').first().waitFor();assert.ok(await detail.evaluate(el=>el.isConnected),'刷新别的任务不应重建右侧详情');
  }finally{await page.close();}
 }
-// 切换当帧的变化是预期的（例如窄屏列表上方多一行状态筛选），之后的帧不能再挪动已经画出来的内容。
+// 切换当帧的变化是预期的，之后的帧不能再挪动已经画出来的内容。
 async function switching(){
  const page=await browser.contexts()[0].newPage();
  try{
@@ -82,16 +83,17 @@ async function switching(){
   result.switches=0;
   for(const width of [1440,1180,900,390]){
    await page.setViewportSize({width,height:1000});
-   for(const [query,suffix,opening,names] of [['/?busy&home&dark','视图',[],['队列','指挥舱','列表','指挥舱']],['/?fleet&dark','页面',['统一待办','Prod 发布','每日检查'],['工作收件箱','统一待办','Prod 发布','每日检查','工作收件箱']]]){
-    await page.goto(new URL(query,base).href);await page.getByLabel(names[0]+suffix,{exact:true}).waitFor();await page.waitForTimeout(500);
-    // 第一次打开时数据陆续到达，内容本来就会变，只要求宽屏在首帧就有左侧栏。
+   for(const [query,role,opening,names] of [['/?busy&home&dark','tab',[],['在等你','指挥舱','全部','指挥舱']],['/?fleet&dark','button',['统一待办','Prod 发布','每日检查'],['工作收件箱','统一待办','Prod 发布','每日检查','工作收件箱']]]){
+    const target=name=>page.getByRole(role,{name:role==='tab'?new RegExp(`^${name}( \\d+)?$`):name+'页面'});
+    await page.goto(new URL(query,base).href);await target(names[0]).waitFor();await page.waitForTimeout(500);
+    // 第一次打开时数据陆续到达，内容本来就会变，只要求宽屏在首帧就把工具栏排成一行。
     for(const name of opening){
-     const rail=await page.getByLabel(name+suffix,{exact:true}).evaluate(async button=>{button.click();await new Promise(r=>requestAnimationFrame(r));return !!document.querySelector('[data-testid="desk-rail"]');});
-     if(name==='统一待办'&&width>=1080)assert.ok(rail,`${width}px 宽，统一待办首帧应直接是宽屏布局`);
+     const gap=await target(name).evaluate(async button=>{button.click();await new Promise(r=>requestAnimationFrame(r));const [tab,input]=['[role="tab"]','input'].map(s=>document.querySelector('#wb-desk '+s)?.getBoundingClientRect().top);return Math.abs(tab-input);});
+     if(name==='统一待办'&&width>=900)assert.ok(gap<12,`${width}px 宽，统一待办首帧应直接是宽屏布局`);
      await page.waitForTimeout(400);
     }
     for(const name of names){
-     const late=await page.getByLabel(name+suffix,{exact:true}).evaluate(async button=>{
+     const late=await target(name).evaluate(async button=>{
       button.click();const second=await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       await new Promise(r=>setTimeout(r,300));return window.__moved.filter(m=>m.at>=second).map(m=>m.name);
      });

@@ -1,6 +1,6 @@
 import type {HandoffEntry} from './handoff';
 import {taskKey} from './fleet';
-import type {Bucket,Task} from './model';
+import {labels,type Bucket,type Task} from './model';
 
 /** Slack between the turn ending (card time) and the host's last update of the session. */
 const FRESH_SLACK_MS=10*60*1000;
@@ -28,12 +28,15 @@ export function applyHandoffs(tasks:Task[],cards:Record<string,HandoffEntry|unde
 }
 
 export type QueueGroup='decide'|'act'|'blocked'|'overdue'|'release';
-export const queueLabels:Record<QueueGroup,string>={decide:'等你决定',act:'等你操作',blocked:'卡住了',overdue:'超时未汇报',release:'可以收尾归档'};
+export const queueLabels:Record<QueueGroup,string>={decide:'待你决定',act:'待你操作',blocked:'未完成',overdue:'超时未汇报',release:'已交付'};
 const DAY=24*3600*1000;
 
-/** Which queue group a task belongs to, or null when it does not need the user. */
-export function queueGroup(task:Task,now=Date.now()):QueueGroup|null{
- if(task.stale)return null;
+/**
+ * Which queue group a task belongs to, or null when it does not need the user.
+ * `checking`: its device is re-reading a cached board, so the last known state still counts for that moment.
+ */
+export function queueGroup(task:Task,now=Date.now(),checking=false):QueueGroup|null{
+ if(task.stale&&!checking)return null;
  const card=task.handoffFresh?task.handoff?.card:undefined;
  if(card?.status==='progress'){const due=Date.parse(card.nextUpdateBy??'');return Number.isFinite(due)&&due<now?'overdue':null;}
  if(task.bucket==='decision')return 'decide';
@@ -44,10 +47,22 @@ export function queueGroup(task:Task,now=Date.now()):QueueGroup|null{
  return null;
 }
 
+/** 每个会话只归一类，四类相加就是全部会话。分页的数量和指挥舱共用这一套。 */
+export type Kind='needs'|'release'|'running'|'other';
+export const kinds:readonly Kind[]=['needs','release','running','other'];
+export const kindLabels:Record<Kind,string>={needs:'在等你',release:'已交付',running:'进行中',other:'其他'};
+export function kindOf(task:Task,now=Date.now(),checking=false):Kind{
+ const group=queueGroup(task,now,checking);
+ if(group)return group==='release'?'release':'needs';
+ return task.bucket==='running'&&(!task.stale||checking)?'running':'other';
+}
+/** 状态由交接卡决定时用卡上的词（例如“讨论”），否则用状态桶的词。 */
+export const stateLabel=(task:Task)=>task.handoff&&task.reason.startsWith('交接卡：')?statusLabels[task.handoff.card.status]:labels[task.bucket];
+
 /** Queue groups in fixed order; inside a group the longest wait comes first. */
-export function buildQueue(tasks:Task[],now=Date.now()){
+export function buildQueue(tasks:Task[],now=Date.now(),checking:(task:Task)=>boolean=()=>false){
  const groups:Record<QueueGroup,Task[]>={decide:[],act:[],blocked:[],overdue:[],release:[]};
- for(const task of tasks){const group=queueGroup(task,now);if(group)groups[group].push(task);}
+ for(const task of tasks){const group=queueGroup(task,now,checking(task));if(group)groups[group].push(task);}
  for(const list of Object.values(groups))list.sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt)||taskKey(a).localeCompare(taskKey(b)));
  return (Object.keys(queueLabels) as QueueGroup[]).map(group=>({group,label:queueLabels[group],tasks:groups[group]}));
 }

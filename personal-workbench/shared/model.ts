@@ -4,7 +4,7 @@ import {hostSchema} from './host';
 import {handoffEntrySchema} from './handoff';
 export const buckets = ['decision','action','blocked','review','running','unknown','accepted'] as const;
 export type Bucket = typeof buckets[number];
-export const labels: Record<Bucket,string> = { decision:'待你决定', action:'待你操作', blocked:'未完成', review:'已交付 / 待核查', running:'正在推进', unknown:'待梳理', accepted:'已验收' };
+export const labels: Record<Bucket,string> = { decision:'待你决定', action:'待你操作', blocked:'未完成', review:'已交付', running:'进行中', unknown:'待梳理', accepted:'已验收' };
 export const stageKeys = ['implementation','deployment','effect'] as const;
 export const stageLabels = { implementation:'实施', deployment:'上线 / 交付', effect:'效果' };
 export const stageSchema = z.object({status:z.enum(['unknown','verified','na']), evidence:z.string().max(4000)});

@@ -6,7 +6,7 @@ import {mono,type,web,type Palette} from './theme';
 import {Stack} from './ui';
 
 export type MatrixItem={key:string;updatedAt:string;color:string;title:string;note:string;live?:boolean};
-type Props={value:number;items:MatrixItem[];p:Palette;now:number;label:string;hero?:boolean;selected?:string|null;onOpen:(key:string)=>void};
+type Props={value:number;items:MatrixItem[];p:Palette;now:number;label:string;onOpen:(key:string)=>void};
 
 /**
  * 点阵屏：左侧是数量，右侧每个色块对应一个真实会话，越靠左越久没有更新。
@@ -31,7 +31,7 @@ const css=(id:string,w:number,band:number)=>`
 @media(prefers-reduced-motion:reduce){[data-matrix="${id}"] .live{animation:none}[data-matrix="${id}"] .scan{display:none}}
 `;
 
-function MatrixCanvas({value,items,p,now,label,hero=false,selected,onOpen}:Props){
+function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
  const box=useRef<HTMLDivElement>(null),grid=useRef<HTMLCanvasElement>(null),live=useRef<HTMLCanvasElement>(null),glow=useRef<HTMLCanvasElement>(null);
  const [width,setWidth]=useState(0),[hover,setHover]=useState<string|null>(null),motion=useMotionEnabled();
  useLayoutEffect(()=>{
@@ -41,9 +41,9 @@ function MatrixCanvas({value,items,p,now,label,hero=false,selected,onOpen}:Props
   const seen=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>entry.isIntersecting?node.removeAttribute('data-off'):node.setAttribute('data-off',''));seen?.observe(node);
   return()=>{size.disconnect();seen?.disconnect();};
  },[]);
- const id=hero?'wb-hero':'wb-strip',pitch=hero?(width>=700?8:7):6,scale=hero?(width>=860?3:width>=460?2:1):1,unit=hero&&width>=460?2:1,step=unit>1?unit+1:1,margin=hero?3:1,rows=GLYPH_HEIGHT*scale+margin*2;
+ const id='wb-hero',pitch=width>=700?8:7,scale=width>=860?3:width>=460?2:1,unit=width>=460?2:1,step=unit>1?unit+1:1,margin=3,rows=GLYPH_HEIGHT*scale+margin*2;
  const digits=useMemo(()=>digitCells(value,scale),[value,scale]);
- const columns=Math.floor(width/pitch),left=hero?2:0,start=left+digits.width+(hero?3+scale*2:4),span=Math.max(0,columns-start-(hero?2:0));
+ const columns=Math.floor(width/pitch),left=2,start=left+digits.width+3+scale*2,span=Math.max(0,columns-start-2);
  // 每个会话占 unit×unit 个灯珠，彼此隔开一格；最右一列是“现在”，最下一行贴底。
  const slots=Math.floor((span+step-unit)/step),levels=Math.floor((rows+step-unit)/step),slotX=(slot:number)=>start+span-unit-(slots-1-slot)*step;
  const dots=useMemo(()=>placeDots(items.map(i=>now-Date.parse(i.updatedAt)),slots,levels).map(d=>({...d,x:slotX(d.x),y:rows-unit-(levels-1-d.y)*step})),[items,now,slots,levels,rows,start,span]);
@@ -71,22 +71,21 @@ function MatrixCanvas({value,items,p,now,label,hero=false,selected,onOpen}:Props
   return best;
  };
  // 悬停记的是会话而不是第几个色块：数据刷新、色块移位后，提示框仍说同一个会话。
- const find=(key?:string|null)=>key?dots.find(d=>items[d.index].key===key):undefined;
- const tip=find(hover),picked=find(selected),band=hero?220:140;
- const ring=(d:{x:number;y:number},color:string)=><span aria-hidden="true" style={{position:'absolute',left:(d.x-.22)*pitch,top:(d.y-.22)*pitch,width:(unit+.44)*pitch,height:(unit+.44)*pitch,boxSizing:'border-box',borderRadius:pitch*.72,border:`1.5px solid ${color}`,pointerEvents:'none'}}/>;
+ const find=(key:string|null)=>key?dots.find(d=>items[d.index].key===key):undefined;
+ const tip=find(hover),band=220;
  let edge=Infinity;
  const labels=[...waitTicks].reverse().map(t=>({text:t.label,x:center(tickX(t.age))})).filter((t,i,all)=>{const end=i===all.length-1;if(edge-t.x<46||!end&&t.x-all.at(-1)!.x<46)return false;edge=t.x;return true;});
  const canvasStyle={position:'absolute',top:0,left:0,width,height,pointerEvents:'none'} as const;
- return <div ref={box} data-matrix={id} data-testid={hero?'matrix-hero':'matrix-strip'} role="img" aria-label={label}
+ return <div ref={box} data-matrix={id} data-testid="matrix-hero" role="img" aria-label={label}
   onPointerMove={e=>setHover(nearest(e))} onPointerLeave={()=>setHover(null)} onClick={e=>{const key=tip?hover:nearest(e);if(key)onOpen(key);}}
   style={{position:'relative',width:'100%',height:height+20,cursor:tip?'pointer':'default',userSelect:'none'}}>
   <style>{css(id,width,band)}</style>
   <canvas ref={grid} style={canvasStyle}/>
   <div className="scan" aria-hidden="true" data-testid="matrix-scan" style={{height,display:motion&&width?undefined:'none'}}><canvas ref={glow} style={{width,height,display:'block'}}/></div>
   <canvas ref={live} className={motion?'live':undefined} data-testid="matrix-live" style={canvasStyle}/>
-  {picked&&ring(picked,p.ink)}{tip&&tip!==picked&&ring(tip,p.muted)}
+  {tip&&<span aria-hidden="true" style={{position:'absolute',left:(tip.x-.22)*pitch,top:(tip.y-.22)*pitch,width:(unit+.44)*pitch,height:(unit+.44)*pitch,boxSizing:'border-box',borderRadius:pitch*.72,border:`1.5px solid ${p.muted}`,pointerEvents:'none'}}/>}
   {slots>0&&labels.map((t,i)=><span key={t.text} aria-hidden="true" style={{position:'absolute',top:height+4,left:t.x,transform:i===0?'translateX(-100%)':'translateX(-50%)',marginLeft:i===0?unit*pitch/2:0,whiteSpace:'nowrap',font:`11px/16px ${mono.fontFamily}`,color:p.muted}}>{t.text}</span>)}
-  {tip&&<div data-testid="matrix-tip" style={{position:'absolute',zIndex:5,left:Math.max(130,Math.min(width-130,center(tip.x))),...(hero?{top:center(tip.y)+14}:{top:height+2}),transform:'translateX(-50%)',width:'max-content',maxWidth:260,padding:'7px 10px',borderRadius:6,border:`1px solid ${p.strong}`,background:p.panel,pointerEvents:'none',boxShadow:'0 6px 20px rgba(0,0,0,.22)'}}>
+  {tip&&<div data-testid="matrix-tip" style={{position:'absolute',zIndex:5,left:Math.max(130,Math.min(width-130,center(tip.x))),top:center(tip.y)+14,transform:'translateX(-50%)',width:'max-content',maxWidth:260,padding:'7px 10px',borderRadius:6,border:`1px solid ${p.strong}`,background:p.panel,pointerEvents:'none',boxShadow:'0 6px 20px rgba(0,0,0,.22)'}}>
    <Text style={{...type.meta,color:p.ink,fontWeight:'500'}} numberOfLines={2}>{items[tip.index].title}</Text>
    <Text style={{...type.code,fontSize:11,color:p.muted}} numberOfLines={1}>{items[tip.index].note}</Text>
   </div>}

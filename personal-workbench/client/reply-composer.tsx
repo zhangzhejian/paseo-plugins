@@ -13,21 +13,23 @@ const drafts=new Map<string,Draft>(),blank=():Draft=>({text:'',editing:false,err
 const changed=(task:Task,d:Draft)=>!!d.prepared&&(!!task.stale||task.revision!==d.prepared.task.revision||task.bucket!==d.prepared.task.bucket);
 const permission=(task:Task)=>/权限/.test(task.reason);
 
-type Props={task:Task;api?:ReplyApi;p:Palette;openAgent:()=>void;openLabel:string;preview?:boolean;children?:ReactNode;
+type Props={task:Task;api?:ReplyApi;p:Palette;openAgent:()=>void;preview?:boolean;children?:ReactNode;
  /** 用户在交接卡上点选后生成的草稿；变化时写入输入框，不发送。 */
  suggestion?:string;
  /** 交接卡里有推荐项时，主按钮一次选好全部推荐。 */
  recommend?:()=>void;
+ /** 宽布局才在按钮上写快捷键。 */
+ wide?:boolean;
 };
 /** 固定在详情底部的操作区：平时是一排按钮，点回复后在按钮上方展开输入区。选择只生成草稿，发送必须再点一次。 */
-export function ReplyBar({task,api,p,openAgent,openLabel,preview,children,suggestion,recommend}:Props){
+export function ReplyBar({task,api,p,openAgent,preview,children,suggestion,recommend,wide}:Props){
  const blocked=permission(task);
- if(blocked||!api||(!drafts.get(taskKey(task))?.prepared&&!['decision','action','blocked','unknown','review'].includes(task.bucket)))return <Bar p={p}><Button label={blocked?'到原会话处理权限':openLabel} trailing="open" onPress={openAgent} p={p} kind="primary" keycap="O" disabled={!!task.stale}/>{children}</Bar>;
- return <Composer {...{task,api,p,openAgent,openLabel,preview,children,suggestion,recommend}}/>;
+ if(blocked||!api||(!drafts.get(taskKey(task))?.prepared&&!['decision','action','blocked','unknown','review'].includes(task.bucket)))return <Bar p={p}><Button label={blocked?'到原会话处理权限':'打开会话'} trailing="open" onPress={openAgent} p={p} kind="primary" keycap={wide?'O':undefined} disabled={!!task.stale}/>{children}</Bar>;
+ return <Composer {...{task,api,p,openAgent,preview,children,suggestion,recommend,wide}}/>;
 }
 const Bar=({p,children,panel}:{p:Palette;children:ReactNode;panel?:ReactNode})=><View style={{borderTopWidth:1,borderTopColor:p.line,backgroundColor:p.panel}}>{panel}<View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8,paddingHorizontal:16,paddingVertical:11}}>{children}</View></View>;
 
-function Composer({task,api,p,openAgent,openLabel,preview,children,suggestion,recommend}:Props&{api:ReplyApi}){
+function Composer({task,api,p,openAgent,preview,children,suggestion,recommend,wide}:Props&{api:ReplyApi}){
  const k=taskKey(task),{height}=useWindowDimensions(),lock=useRef(false);
  const [draft,setDraft]=useState<Draft>(()=>drafts.get(k)??blank()),[busy,setBusy]=useState(false),[expanded,setExpanded]=useState(()=>!!drafts.get(k));
  const patch=(change:Partial<Draft>|((d:Draft)=>Draft))=>setDraft(d=>{const next=typeof change==='function'?change(d):{...d,...change};drafts.set(k,next);return next;});
@@ -75,7 +77,7 @@ function Composer({task,api,p,openAgent,openLabel,preview,children,suggestion,re
  const quick=!!recommend||!!shortcut;
  const start=()=>draft.prepared||draft.editing?setExpanded(true):recommend?recommend():void prepare(!!shortcut);
  return <Bar p={p} panel={panel}>
-  {!expanded&&<Button label={quick?'选择推荐方案':'在此决定 / 回复'} icon="reply" onPress={start} p={p} kind={['decision','action','blocked'].includes(task.bucket)?'primary':'outline'} disabled={busy||!!task.stale}/>}
-  <Button label={openLabel} trailing="open" onPress={openAgent} p={p} keycap="O" disabled={!!task.stale}/>{children}
+  {!expanded&&<Button label={quick?'选择推荐方案':'回复'} icon="reply" onPress={start} p={p} kind={['decision','action','blocked'].includes(task.bucket)?'primary':'outline'} disabled={busy||!!task.stale}/>}
+  <Button label="打开会话" trailing="open" onPress={openAgent} p={p} keycap={wide?'O':undefined} disabled={!!task.stale}/>{children}
  </Bar>;
 }

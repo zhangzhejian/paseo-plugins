@@ -1,6 +1,4 @@
 import {prodPreview} from './prod';
-import {emptyPreferences} from '../shared/views';
-let preferences=emptyPreferences();
 import {tokenSnapshot,tokenLive} from './token-fixtures';
 import {registerCollector} from '../client/token-bridge';
 // Browser-only host fixtures. Production plugin builds never alias the real SDK.
@@ -37,8 +35,6 @@ const rpc:Record<string,(input:any)=>Promise<any>>={
  'inbox.finish':async input=>{external=external.filter(x=>x.id!==input.id);return {done:true}},
  'inbox.review':async input=>{const r={...external.find(x=>x.id===input.id),...input,at:new Date().toISOString()};reviews.unshift(r);return r},
  'inbox.history':async input=>reviews.slice(input.offset,input.offset+3),
- 'workbench.preferences.read':async()=>preferences,
- 'workbench.preferences.write':async input=>{if(input.version!==preferences.version)throw Error('视图冲突');preferences={...input,version:input.version+1};return preferences;},
  'workbench.tokens.snapshot':async input=>{const ms=Number(new URLSearchParams(location.search).get('tokenDelay')??0);if(ms)await new Promise(r=>setTimeout(r,ms));return tokenSnapshot('local',input.range);},
  'workbench.tokens.live':async input=>{(window as any).__tokenLiveReads=((window as any).__tokenLiveReads??0)+1;return tokenLive('local',input.windowMinutes);},
  'workbench.board':async()=>({tasks:[task(observation('local'))],fetchedAt:new Date().toISOString(),truncated:false,warning:''}),

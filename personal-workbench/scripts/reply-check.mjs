@@ -4,7 +4,7 @@ if(!process.env.WORKBENCH_CDP)throw Error('先申请 browser-lease');
 const browser=await chromium.connectOverCDP(process.env.WORKBENCH_CDP),page=await browser.contexts()[0].newPage(),checks=[],errors=[];
 const out='artifacts/reply',base=process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5193';await mkdir(out,{recursive:true});page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));const b=name=>page.getByRole('button',{name,exact:true});
 // Replies live in the task detail: open the first task when the list is showing, then the reply entry.
-const openReply=async()=>{const card=page.getByRole('button',{name:/^查看任务：/}).first();if(await card.count())await card.click();await page.getByRole('button',{name:/^(在此决定 \/ 回复|选择推荐方案)$/}).first().click();};
+const openReply=async()=>{const row=b('查看：个人工作台：本地开发完成，等待确认是否安装。');if(await row.count())await row.click();await page.getByRole('button',{name:/^(回复|选择推荐方案)$/}).first().click();};
 try{
  await page.goto(base);await expect(page.getByText('交互预览 · 演示数据，与真实会话及验收记录隔离')).toBeVisible();await page.evaluate(()=>localStorage.clear());await page.reload();await page.setViewportSize({width:820,height:1300});
  await openReply();await page.getByRole('button',{name:/^选择推荐：B/}).click();await expect(page.getByLabel('决定回复内容')).toHaveValue(/B：继续用演示数据/);if(await page.evaluate(()=>window.__replySends?.length??0))throw Error('selection sent message');checks.push('选择仅生成草稿，不发送');

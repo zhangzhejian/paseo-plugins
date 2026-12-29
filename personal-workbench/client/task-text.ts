@@ -1,7 +1,7 @@
 import type {Task} from '../shared/model';
 import {when} from '../shared/time';
-/** Markdown links read as their label in summaries; the full reply keeps the original text. */
-export const plain=(text:string)=>text.replace(/\[([^\]\n]{1,160})\]\((https?:\/\/[^\s)]+)\)/g,'$1');
+/** 标题和摘要里不留 Markdown 记号：链接只写文字，去掉加粗和反引号；完整回复保持原文。 */
+export const plain=(text:string)=>text.replace(/\[([^\]\n]{1,160})\]\((https?:\/\/[^\s)]+)\)/g,'$1').replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/`([^`\n]+)`/g,'$1');
 export const baseName=(path:string)=>path.split('/').filter(Boolean).at(-1)||path;
 export const projectName=(t:Pick<Task,'project'|'workspace'>)=>baseName(t.project||t.workspace)||'未归属项目';
 /** 列表标题：有明确结论就写结论，否则写本轮任务或会话名。 */

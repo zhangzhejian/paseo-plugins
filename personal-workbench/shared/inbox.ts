@@ -108,7 +108,7 @@ export function categories(group: Item[], now: Date) {
   if (group.some((i) => dueLabel(i, now))) out.add('到期提醒');
   if (tags.some((t) => /验收：外部依赖|验收：观察中/.test(t))) out.add('等外部');
   if (
-    tags.some((t) => /生产验收|验收：|待核查/.test(t)) ||
+    tags.some((t) => /生产验收|验收：|已交付/.test(t)) ||
     group.some((i) => /待验证|待验收|复验|待回归/.test(i.title))
   )
     out.add('待验证');

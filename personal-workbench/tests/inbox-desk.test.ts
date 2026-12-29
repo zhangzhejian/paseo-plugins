@@ -35,6 +35,13 @@ test('逾期不抬高以后、可选和等外部的优先级，验收看板保�
     assert.ok(!matches(g, '待验证'));
   }
 });
+test('标题去掉已经由标签和分页表达的前缀', () => {
+  const titleOf = (title: string, source: Item['source'] = 'GitHub') =>
+    describeGroup([{ ...issue, title, source }], now, new Map()).title;
+  assert.equal(titleOf('生产验收：#12 导出报表'), '#12 导出报表');
+  assert.equal(titleOf('[以后] sample：导出报表', '飞书'), '导出报表');
+  assert.equal(titleOf('生产验收清单整理'), '生产验收清单整理');
+});
 test('按查看设备日历分档，未来日期不进入复查', () => {
   for (const [n, index] of [
     [-1, -1],

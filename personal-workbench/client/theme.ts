@@ -1,5 +1,6 @@
 import {useMemo} from 'react';
 import {Platform,type TextStyle} from 'react-native';
+import type {Kind} from '../shared/handoff-view';
 import type {Bucket} from '../shared/model';
 
 /**
@@ -72,13 +73,8 @@ export function tone(bucket:Bucket,p:Palette):Tone{
  return {mark:mark[i],text:text[i],wash:alpha(mark[i],p.dark?.14:.09),edge:alpha(mark[i],.42)};
 }
 
-/** 七种状态归成四类：需要你、等你验收、正在推进、待梳理。橙、青、蓝三色已用色盲模拟校验，灰色只表示“其他”。 */
-export type Group='needs'|'review'|'running'|'other';
-export const groups:readonly Group[]=['needs','review','running','other'];
-export const groupLabels:Record<Group,string>={needs:'需要你',review:'等你验收',running:'正在推进',other:'待梳理'};
-export const groupOf=(bucket:Bucket):Group=>['decision','action','blocked'].includes(bucket)?'needs':bucket==='review'?'review':bucket==='running'?'running':'other';
-const groupBucket:Record<Group,Bucket>={needs:'decision',review:'review',running:'running',other:'unknown'};
-export const groupTone=(group:Group,p:Palette)=>tone(groupBucket[group],p);
+/** 四类会话各用哪种状态的标记和颜色。橙、青、蓝三色已用色盲模拟校验，灰色只表示“其他”。 */
+export const kindBucket:Record<Kind,Bucket>={needs:'decision',release:'review',running:'running',other:'unknown'};
 
 /** 编号、路径、时间和数字用等宽字体；本机装了 JetBrains Mono 就用它，和终端一致。 */
 export const mono:TextStyle={

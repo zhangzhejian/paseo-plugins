@@ -78,8 +78,9 @@ export const FALLBACK_RULES=`【补写规则】你不是做这件事的 Agent，
 - 会话里没有约定下次汇报时间时，nextUpdateBy 填“未约定”。
 - 结论类任务（调研、走查、排查），把会话里已经写出的主要发现逐条放进 done。`;
 
+export const WRAPUP_MARK='（个人工作台 · 收尾归档）';
 /** Sent to a session when the user chooses 收尾归档. The session is archived only if the resulting card leaves nothing for the user. */
-export const WRAPUP_PROMPT=`（个人工作台 · 收尾归档）用户要结束这个会话并归档。请只做收尾，不要开始新工作：
+export const WRAPUP_PROMPT=`${WRAPUP_MARK}用户要结束这个会话并归档。请只做收尾，不要开始新工作：
 1. 停掉你在本会话里启动、仍在运行的后台进程、开发服务器、终端和定时任务；释放浏览器租约等占用的资源。
 2. 删除本任务自己创建、已经没有用途的临时文件、临时目录和临时分支。有未提交或未合并成果的 worktree、分支或文件先保留，不要删。
 3. 不要删除用户数据或别人的内容，不要推送、发布或对外发送任何东西。

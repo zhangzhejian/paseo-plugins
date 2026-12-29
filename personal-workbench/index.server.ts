@@ -3,8 +3,6 @@ import {registerProd} from './server/prod';
 import {registerInbox} from './server/inbox';
 import {ReplyLedgerStore} from './server/reply-ledger';
 import {replyReceiptReadRpc,replyReceiptClaimRpc,replyReceiptSentRpc} from './shared/rpc';
-import {PreferencesStore} from './server/preferences';
-import {preferencesReadRpc,preferencesWriteRpc} from './shared/rpc';
 import {registerTokens} from './server/tokens';
 import {homedir} from 'node:os';
 import {isAbsolute,join} from 'node:path';
@@ -30,9 +28,6 @@ export default function contribute(server:PluginServerContext){
   server.handle(handoffReadRpc,input=>handoff.store.read(input.agentIds));
   server.handle(handoffCoverageRpc,()=>handoff.store.coverage());
   server.handle(wrapupRpc,(input,ctx)=>handoff.wrapup(ctx.paseo,input.agentId));
-  const preferences=new PreferencesStore(join(home,'plugin-data','personal-workbench','preferences.json'));
-  server.handle(preferencesReadRpc,()=>preferences.read());
-  server.handle(preferencesWriteRpc,input=>preferences.write(input));
   const replies=new ReplyLedgerStore(join(home,'plugin-data','personal-workbench','reply-receipts.json'));
   server.handle(replyReceiptReadRpc,input=>replies.read(input));
   server.handle(replyReceiptClaimRpc,input=>replies.update(input,{text:input.text}));

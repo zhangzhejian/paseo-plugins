@@ -15,7 +15,12 @@ import {
   type Review,
 } from '../shared/inbox';
 import type { Task } from '../shared/model';
+import { sameRequest } from '../shared/names';
+import { age } from '../shared/time';
+import { HandoffCardView } from './handoff-card';
+import type { Source } from './page-status';
 import type { PreparedReply, ReplyApi } from './reply-api';
+import { ask, headline, plain, projectName } from './task-text';
 import { tone, type, type Palette } from './theme';
 import { Button, Chip, Notice, Section, type Press } from './ui';
 import type { IconName } from './icons';
@@ -27,10 +32,28 @@ type Props = {
   open: (t: Task) => void;
   visible: boolean;
   host: string;
+  /** 去工作收件箱处理这个会话；不带会话时只打开「在等你」。 */
+  inbox: (t?: Task) => void;
 };
 const row = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 } as const;
 const date = (value: string | number) => new Date(value).toLocaleString();
-export function InboxView({ p, tasks, reply, open, visible, host }: Props) {
+const day = (value: string) =>
+  new Date(value).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+/** 飞书的全天任务以 UTC 零点为截止时间，这种只写日期。 */
+const dueText = (value: string) => {
+  const d = new Date(value);
+  return (
+    d.toLocaleDateString('zh-CN', {
+      ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+      month: 'long',
+      day: 'numeric',
+    }) +
+    (d.getTime() % 86400000
+      ? ' ' + d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+      : '')
+  );
+};
+export function InboxView({ p, tasks, reply, open, visible, host, inbox }: Props) {
   const read = useRpc(inboxRead),
     finish = useRpc(inboxFinish),
     review = useRpc(inboxReview),
@@ -223,50 +246,96 @@ export function InboxView({ p, tasks, reply, open, visible, host }: Props) {
   function link(url: string) {
     void act(() => openExternalUrl(url));
   }
-  function card(i: Item, shown?: string) {
+  /** shown 为空时会话独占整个详情，交接卡直接显示；否则它只是多条来源中的一条。 */
+  function sessionCard(t: Task, shown?: string) {
+    const title = plain(headline(t)),
+      asked = plain(ask(t) || (t.summary === t.reason ? t.reason : ''));
+    const from = [
+      shown === undefined ? '' : 'Paseo',
+      sameRequest(t.title, title) ? '' : t.title,
+      t.hostLabel,
+      t.stale ? '旧数据' : age(t.updatedAt),
+    ];
+    const meta = <Text style={{ ...type.code, color: p.muted }}>{from.filter(Boolean).join(' · ')}</Text>;
+    if (shown === undefined)
+      return t.handoffFresh && t.handoff ? (
+        <>
+          <HandoffCardView bare entry={t.handoff} p={p} />
+          {meta}
+        </>
+      ) : (
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="header" selectable style={{ ...type.title, color: p.ink }}>
+            {title}
+          </Text>
+          {!!asked && <Text style={{ ...type.body, color: p.muted }}>{asked}</Text>}
+          {meta}
+        </View>
+      );
+    return (
+      <View style={{ gap: 7 }}>
+        {meta}
+        <Text selectable style={{ ...type.row, color: p.ink }}>
+          {title}
+        </Text>
+        {!!asked && <Text style={small}>{asked}</Text>}
+        <View style={row}>
+          <Button label="在收件箱处理" onPress={() => inbox(t)} disabled={!!t.stale} p={p} small />
+          <Button label="打开会话" trailing="open" onPress={() => open(t)} p={p} small />
+        </View>
+      </View>
+    );
+  }
+  function card(i: Item, shown?: string, project?: string) {
     const session = sessions.get(i.id),
       due = dueLabel(i, now);
+    if (session) return sessionCard(session, shown);
+    const changed = i.source === 'GitHub' ? i.revision : i.created;
     return (
       <View key={i.id} style={{ gap: 7 }}>
         <Text style={{ ...type.code, color: p.muted }}>
           {[
-            i.source,
-            i.project,
-            i.source === 'GitHub' ? '#' + i.id.split('#').pop() : '',
+            i.source + (i.source === 'GitHub' ? ' #' + i.id.split('#').pop() : ''),
+            i.project.split('/').pop() === project ? '' : i.project,
             ...i.tags,
-            session?.hostLabel,
-            session?.stale ? '缓存' : '',
+            changed && Number.isFinite(Date.parse(changed))
+              ? (i.source === 'GitHub' ? '更新 ' : '创建 ') + day(changed)
+              : '',
           ]
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        {i.title !== shown && (
+        {/* 界面标题只是去掉了前缀时，不再写一遍原标题。 */}
+        {!(shown && i.title.endsWith(shown)) && (
           <Text selectable style={{ ...type.row, color: p.ink }}>
             {i.title}
           </Text>
         )}
         {!!i.due && (
           <Text style={{ ...small, color: due ? tone('blocked', p).text : p.muted }}>
-            {due || '截止'} {date(i.due)}
+            {due || '截止'} {dueText(i.due)}
           </Text>
         )}
-        <View style={{ ...row, marginLeft: selected ? -12 : 0 }}>
-          {session ? (
-            chip('打开会话', () => open(session), false, false, 'reply')
-          ) : (
+        <View style={row}>
+          <Button label="查看原文" trailing="open" onPress={() => link(i.url)} p={p} small />
+          {!selected && (
             <>
-              {!selected && (
-                <>
-                  {chip('记录验收', () => begin(i, '验收'), false, disabled(i), 'check')}
-                  {chip('派发给 Agent', () => begin(i, '派发'), false, disabled(i), 'commit')}
-                  {quiet(
-                    i.source === '飞书' ? '完成飞书任务' : '关闭 Issue',
-                    () => begin(i, '完成'),
-                    disabled(i),
-                  )}
-                </>
-              )}
-              {quiet('查看原文', () => link(i.url), false, 'open')}
+              <Button label="记录验收" onPress={() => begin(i, '验收')} disabled={disabled(i)} p={p} small />
+              <Button
+                label="派发给 Agent"
+                onPress={() => begin(i, '派发')}
+                disabled={disabled(i)}
+                p={p}
+                small
+              />
+              <Button
+                label={i.source === '飞书' ? '完成飞书任务' : '关闭 Issue'}
+                kind="ghost"
+                onPress={() => begin(i, '完成')}
+                disabled={disabled(i)}
+                p={p}
+                small
+              />
             </>
           )}
         </View>
@@ -290,16 +359,21 @@ export function InboxView({ p, tasks, reply, open, visible, host }: Props) {
       [t.hostLabel, t.title, t.project].join(' ').toLowerCase().includes(agentQuery.toLowerCase()),
   );
   const syncError = error || data?.lark.error || data?.github.error;
-  const sync =
-    !data || data.lark.busy || data.github.busy
-      ? '同步中…'
-      : syncError
-        ? '部分来源不可用'
-        : new Date(Math.min(data.lark.at, data.github.at)).toLocaleTimeString() +
-          ' 已同步 · 飞书 ' +
-          data.items.filter((i) => i.source === '飞书').length +
-          ' · GitHub ' +
-          data.items.filter((i) => i.source === 'GitHub').length;
+  const sources: Source[] = (['GitHub', '飞书'] as const).map((name) => {
+    const state = name === '飞书' ? data?.lark : data?.github,
+      waiting = !state || state.busy;
+    return {
+      key: name,
+      label: name,
+      level: state?.error ? 'error' : waiting ? 'busy' : 'ok',
+      word: state?.error
+        ? '不可用'
+        : waiting
+          ? '同步中'
+          : data!.items.filter((x) => x.source === name).length + ' 条',
+      note: state?.error || undefined,
+    };
+  });
   const notice = (!!syncError || !!message) && (
     <View style={{ gap: 6, paddingHorizontal: 12, paddingVertical: 9 }}>
       {!!syncError && (
@@ -321,10 +395,7 @@ export function InboxView({ p, tasks, reply, open, visible, host }: Props) {
         <Section title="验收记录" p={p} gap={0}>
           {!logs.length && <Text style={small}>暂无本机验收记录</Text>}
           {logs.map((r, n) => (
-            <View
-              key={n}
-              style={{ gap: 3, paddingVertical: 12, borderTopWidth: 1, borderTopColor: p.line }}
-            >
+            <View key={n} style={{ gap: 3, paddingVertical: 12, borderTopWidth: 1, borderTopColor: p.line }}>
               <Text style={{ ...type.code, color: p.muted }}>
                 {date(r.at)} ·{' '}
                 <Text
@@ -505,12 +576,17 @@ export function InboxView({ p, tasks, reply, open, visible, host }: Props) {
       form={form}
       place={mode === '记录' ? '验收记录' : undefined}
       notice={notice}
-      sync={sync}
+      sources={sources}
+      syncing={!data || data.lark.busy || data.github.busy}
+      at={data && Math.min(data.lark.at, data.github.at)}
       history={() => getHistory(0)}
       refresh={refresh}
       card={card}
       dispatch={dispatch}
       disabled={disabled}
+      session={(i) => sessions.get(i.id)}
+      open={open}
+      inbox={inbox}
     />
   );
 }
