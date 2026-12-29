@@ -1,4 +1,5 @@
-import type {PaseoApi} from '@getpaseo/client';
+import type {PluginHandlerContext} from '@getpaseo/plugin/server';
+type PaseoApi=PluginHandlerContext['paseo'];
 export class TokenStore {
  constructor(options:{directory:string;poll?:boolean;roots?:Array<{source:string;path:string}>;now?:()=>number});
  readonly ready:Promise<void>;readonly initialized:Promise<void>;data:unknown;directory:{refresh(api:PaseoApi):Promise<void>};

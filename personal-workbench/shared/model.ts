@@ -1,9 +1,10 @@
 import {decisionContextSchema} from './decision-context';
 import { z } from 'zod';
 import {hostSchema} from './host';
+import {handoffEntrySchema} from './handoff';
 export const buckets = ['decision','action','blocked','review','running','unknown','accepted'] as const;
 export type Bucket = typeof buckets[number];
-export const labels: Record<Bucket,string> = { decision:'待你决定', action:'待你操作', blocked:'未完成', review:'已交付 / 待核查', running:'正在推进', unknown:'待梳理', accepted:'已验收' };
+export const labels: Record<Bucket,string> = { decision:'待你决定', action:'待你操作', blocked:'未完成', review:'已交付', running:'进行中', unknown:'待梳理', accepted:'已验收' };
 export const stageKeys = ['implementation','deployment','effect'] as const;
 export const stageLabels = { implementation:'实施', deployment:'上线 / 交付', effect:'效果' };
 export const stageSchema = z.object({status:z.enum(['unknown','verified','na']), evidence:z.string().max(4000)});
@@ -14,7 +15,7 @@ export const annotationSchema = z.object({
 });
 export type Annotation = z.infer<typeof annotationSchema>;
 export function emptyAnnotation(): Annotation { return {goal:'',result:'',limitations:'',decision:{question:'',context:'',options:'',recommendation:'',waiting:''},stages:{implementation:{status:'unknown',evidence:''},deployment:{status:'unknown',evidence:''},effect:{status:'unknown',evidence:''}},accepted:false}; }
-export const taskSchema = z.object({decisionContext:decisionContextSchema.optional(), id:z.string(), hostId:z.string().optional(),hostLabel:z.string().optional(),stale:z.boolean().optional(),title:z.string(),titleOrigin:z.enum(['paseo','first-request','fallback']).optional(),taskTitle:z.string().max(80).optional(),taskTitleOrigin:z.enum(['user','inherited','session']).optional(), workspace:z.string(),workspaceMetadataMissing:z.boolean().optional(),workspaceId:z.string().max(256).optional(),project:z.string().max(3000).optional(),workspaceLabels:z.array(z.string().max(200)).max(100).optional(), provider:z.string(), status:z.string(), updatedAt:z.string(), revision:z.string(), version:z.number(), bucket:z.enum(buckets), reason:z.string(), summary:z.string(), card:z.array(z.string()).optional(), reply:z.string(), source:z.string(), warning:z.string(), annotation:annotationSchema });
+export const taskSchema = z.object({decisionContext:decisionContextSchema.optional(),handoff:handoffEntrySchema.optional(),handoffFresh:z.boolean().optional(), id:z.string(), hostId:z.string().optional(),hostLabel:z.string().optional(),stale:z.boolean().optional(),title:z.string(),titleOrigin:z.enum(['paseo','first-request','fallback']).optional(),taskTitle:z.string().max(80).optional(),taskTitleOrigin:z.enum(['user','inherited','session']).optional(), workspace:z.string(),workspaceMetadataMissing:z.boolean().optional(),workspaceId:z.string().max(256).optional(),project:z.string().max(3000).optional(),workspaceLabels:z.array(z.string().max(200)).max(100).optional(), provider:z.string(), status:z.string(), updatedAt:z.string(), revision:z.string(), version:z.number(), bucket:z.enum(buckets), reason:z.string(), summary:z.string(), card:z.array(z.string()).optional(), reply:z.string(), source:z.string(), warning:z.string(), annotation:annotationSchema });
 export type Task = z.infer<typeof taskSchema>;
 export const boardSchema = z.object({tasks:z.array(taskSchema),hosts:z.array(hostSchema).optional(),fetchedAt:z.string(),truncated:z.boolean(),warning:z.string()});
 export type Board = z.infer<typeof boardSchema>;

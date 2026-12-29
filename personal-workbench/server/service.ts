@@ -54,7 +54,7 @@ export class Service {
     let truncated=page.pageInfo.hasMore;
     const compact:Task[]=[];
     for(const task of tasks){const annotation={...emptyAnnotation(),goal:task.annotation.goal.slice(0,160),result:task.annotation.result.slice(0,240),stages:task.annotation.stages,accepted:task.annotation.accepted};for(const key of ['implementation','deployment','effect'] as const)annotation.stages={...annotation.stages,[key]:{...annotation.stages[key],evidence:''}};const row={...task,decisionContext:undefined,reply:'',summary:task.summary.slice(0,300),annotation};if(Buffer.byteLength(JSON.stringify([...compact,row]))>96000){truncated=true;break;}compact.push(row);}
-    return {tasks:compact,fetchedAt:new Date().toISOString(),truncated,warning:truncated?'当前仅展示部分最近会话（最多 60 个，响应上限 96 KB）；其余任务请在原观测台查看':''};
+    return {tasks:compact,fetchedAt:new Date().toISOString(),truncated,warning:''};
   }
   async detail(api:Api,id:string):Promise<Task>{const snapshot=await api.agents.ref(id).refresh();if(!snapshot)throw new Error('会话已不可用');const task=await this.task(api,snapshot.agent,true);while(Buffer.byteLength(JSON.stringify(task))>110000&&task.reply.length){task.reply=task.reply.slice(Math.ceil(task.reply.length/4));task.warning='回复因传输大小限制仅展示末尾，请打开原会话核查';}return task;}
   async save(api:Api,input:{id:string;revision:string;version:number;annotation:Annotation}):Promise<Task>{

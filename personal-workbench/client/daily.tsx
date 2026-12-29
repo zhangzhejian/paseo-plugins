@@ -1,29 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRpc, openExternalUrl } from '@getpaseo/plugin/client';
 import { dailyRead, kinds, names, localDay, type Entry, type Kind } from '../shared/daily';
-import type { Palette } from './board';
+import type { Bucket } from '../shared/model';
+import { Glyph, type Mark } from './icons';
+import { StatusMotion } from './motion';
+import { PageStatus } from './page-status';
+import { tone, type, web, type Palette } from './theme';
+import { GroupBar, Notice, Sheet, selectedState, useOwnWidth, type Press } from './ui';
 type Props = {
   online: (id: string) => boolean;
-  visible: boolean;
   open: (session: NonNullable<Entry['session']>) => void;
+  visible: boolean;
   p: Palette;
 };
-const line = { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 } as const;
-function DailyCard({
-  kind,
-  p,
-  online,
-  open,
-  visible,
-  tick,
-  now,
-}: { kind: Kind; tick: number; now: number } & Props) {
+const faces: Record<Entry['state'], { bucket: Bucket; mark: Mark; text: string }> = {
+  ok: { bucket: 'accepted', mark: 'accepted', text: '通过' },
+  attention: { bucket: 'decision', mark: 'attention', text: '需关注' },
+  pending: { bucket: 'unknown', mark: 'unknown', text: '待确认' },
+};
+const missing = (kind: Kind) => (kind === 'nightly' ? '未见定时记录' : '未见记录');
+/** 一天有多条记录时，格子显示最需要注意的那条；只有手动运行时仍算没有定时记录。 */
+const worst = (rows: Entry[]) =>
+  rows.some((r) => !r.manual)
+    ? (['attention', 'pending', 'ok'] as const).find((state) => rows.some((r) => r.state === state))
+    : undefined;
+const stamp = (at: number) => new Date(at + 28800000).toISOString().slice(5, 16).replace('T', ' ');
+/** 每项检查各自轮询：平时 30 秒，服务端正在读取时 1.5 秒。 */
+function useCheck(kind: Kind, visible: boolean, tick: number) {
   const read = useRpc(dailyRead),
     [data, set] = useState({ at: 0, busy: true, error: '', rows: [] as Entry[] }),
     last = useRef(0);
-  const [expanded, expand] = useState(false),
-    [failed, warn] = useState('');
   useEffect(() => {
     if (!visible) return;
     let stop = false,
@@ -47,185 +54,336 @@ function DailyCard({
       clearTimeout(timer);
     };
   }, [visible, tick, kind, read]);
-  const days = Array.from({ length: expanded ? 7 : 1 }, (_, i) => localDay(now - i * 86400000));
-  const stale = !!data.error || now - data.at > 360000;
-  return (
-    <View
-      style={{
-        gap: 12,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: p.line,
-        borderRadius: 14,
-        backgroundColor: p.panel,
-      }}
-    >
-      <View style={line}>
-        <Text style={{ color: p.ink, fontWeight: '700', fontSize: 17 }}>{names[kind]}</Text>
-        <Text style={{ color: p.muted, fontSize: 12 }}>
-          {data.busy
-            ? '读取中…'
-            : data.at
-              ? (stale ? '旧数据 · ' : '更新于 ') +
-                new Date(data.at + 28800000).toISOString().slice(5, 16).replace('T', ' ')
-              : '暂无数据'}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={names[kind] + '历史'}
-          onPress={() => expand(!expanded)}
-          style={{ marginLeft: 'auto', padding: 6 }}
-        >
-          <Text style={{ color: p.accent }}>{expanded ? '收起 ↑' : '近 7 天 ↓'}</Text>
-        </Pressable>
-      </View>
-      {!!data.error && <Text style={{ color: p.ink }}>{data.error}</Text>}
-      {!!data.at &&
-        days.map((day) => {
-          const rows = data.rows.filter((r) => r.day === day);
-          const missing = !rows.some((r) => !r.manual);
-          return (
-            <View key={day} style={{ gap: 9, borderTopWidth: 1, borderColor: p.line, paddingTop: 12 }}>
-              {missing && (
-                <Text style={{ color: p.muted }}>
-                  {day.slice(5)}　{kind === 'nightly' ? '未见定时记录' : '未见记录'}
-                </Text>
-              )}
-              {rows.map((r, i) => (
-                <View key={i} style={line}>
-                  <Text style={{ color: p.muted, fontSize: 13 }}>{day.slice(5)}</Text>
-                  <View
-                    style={{
-                      borderRadius: 6,
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      backgroundColor:
-                        r.state === 'attention' ? '#FFE7CC' : r.state === 'ok' ? '#DDF5E9' : p.tint,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: r.state === 'attention' ? '#914309' : r.state === 'ok' ? '#126444' : p.accent,
-                      }}
-                    >
-                      {r.state === 'attention' ? '需关注' : r.state === 'ok' ? '通过' : '待确认'}
-                    </Text>
-                  </View>
-                  <Text style={{ color: p.ink, flexGrow: 1, flexBasis: 280, lineHeight: 21 }}>
-                    {r.detail}
-                  </Text>
-                  {r.session ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      style={{ paddingVertical: 6 }}
-                      onPress={async () => {
-                        try {
-                          warn('');
-                          await open(r.session!);
-                        } catch (e) {
-                          warn(
-                            (e instanceof Error ? e.message : '无法打开会话') +
-                              ' · ' +
-                              r.day +
-                              ' · ' +
-                              r.session!.agentId,
-                          );
-                        }
-                      }}
-                    >
-                      <Text style={{ color: p.accent, fontWeight: '600' }}>
-                        {r.session.source === 'owner' ? '打开原会话' : '打开匹配会话'}
-                      </Text>
-                    </Pressable>
-                  ) : (
-                    kind !== 'nightly' && <Text style={{ color: p.muted, fontSize: 12 }}>未匹配到原会话</Text>
-                  )}
-                  {r.session && !online(r.session.serverId) && (
-                    <View style={{ flexBasis: '100%', gap: 3 }}>
-                      <Text style={{ color: p.muted, fontSize: 12 }}>
-                        执行机未连接，可能无法打开。可复制会话 ID
-                      </Text>
-                      <Text selectable style={{ color: p.ink, fontSize: 12 }}>
-                        {r.session.agentId}
-                      </Text>
-                    </View>
-                  )}
-                  {r.url && (
-                    <Pressable
-                      accessibilityRole="link"
-                      onPress={async () => {
-                        try {
-                          warn('');
-                          await openExternalUrl(r.url!);
-                        } catch {
-                          warn('打开失败，请复制链接 ' + r.url);
-                        }
-                      }}
-                    >
-                      <Text style={{ color: p.accent }}>
-                        {kind === 'review' ? '飞书报告 ↗' : '运行详情 ↗'}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              ))}
-            </View>
-          );
-        })}
-      {!!failed && (
-        <Text selectable style={{ color: p.muted }}>
-          {failed}
-        </Text>
-      )}
-    </View>
-  );
+  return data;
 }
 export function DailyView({ p, visible, online, open }: Props) {
   const [tick, bump] = useState(0),
     [now, time] = useState(Date.now);
+  // 默认看今天三项的结果；点日期换一天，点检查名看它的 7 天。
+  const [pick, choose] = useState<{ day?: string; kind?: Kind }>({}),
+    [failed, warn] = useState('');
+  const checks = {
+    review: useCheck('review', visible, tick),
+    patrol: useCheck('patrol', visible, tick),
+    nightly: useCheck('nightly', visible, tick),
+  };
+  const root = useRef<View>(null),
+    [width, onWidth] = useOwnWidth(root),
+    compact = width < 750;
   useEffect(() => {
     if (!visible) return;
     time(Date.now());
     const id = setInterval(() => time(Date.now()), 15000);
     return () => clearInterval(id);
   }, [visible]);
-  return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14, gap: 12 }}>
-      <View style={line}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontWeight: '700', fontSize: 21, color: p.ink }}>每日检查</Text>
-          <Text style={{ color: p.muted, fontSize: 12, marginTop: 5 }}>
-            botlearn-course · {localDay(now)} · UTC+8
-          </Text>
+  const week = Array.from({ length: 7 }, (_, i) => localDay(now - (6 - i) * 86400000)),
+    today = week[6],
+    day = pick.day && week.includes(pick.day) ? pick.day : today;
+  // 正在刷新时右上角已经在转圈，读完就是新的，不标旧数据。
+  const old = ({ at, error, busy }: { at: number; error: string; busy: boolean }) =>
+    !!at && (!!error || (!busy && now - at > 360000));
+  /** 上次读取早于这一天时，还不能说这天没有记录。 */
+  const known = (kind: Kind, on: string) => !!checks[kind].at && localDay(checks[kind].at) >= on;
+  const state = (kind: Kind, on: string) => worst(checks[kind].rows.filter((r) => r.day === on));
+  const word = (kind: Kind, on: string) => {
+    const s = state(kind, on);
+    return s ? faces[s].text : known(kind, on) ? missing(kind) : checks[kind].busy ? '读取中' : '没有数据';
+  };
+  const muted = { ...type.meta, color: p.muted },
+    code = { ...type.code, color: p.muted };
+  const choice =
+    (on: boolean) =>
+    ({ pressed, hovered }: Press) => ({
+      borderRadius: 7,
+      backgroundColor: on || pressed || hovered ? p.raised : 'transparent',
+    });
+  /** 一条结果后面的入口；打不开时在清单下面写明原因和会话 ID。 */
+  const go = (label: string, run: () => unknown, failure: (e: unknown) => string) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{ minHeight: 24, justifyContent: 'center' }}
+      onPress={async () => {
+        try {
+          warn('');
+          await run();
+        } catch (e) {
+          warn(failure(e));
+        }
+      }}
+    >
+      {({ hovered }: Press) => (
+        <Text style={{ ...type.body, color: p.ink, textDecorationLine: hovered ? 'underline' : 'none' }}>
+          {label} <Text style={{ color: p.muted }}>↗</Text>
+        </Text>
+      )}
+    </Pressable>
+  );
+  function line(key: string, mark: ReactNode, label: string, children: ReactNode, below?: ReactNode) {
+    return (
+      <View
+        key={key}
+        style={{
+          flexDirection: 'row',
+          gap: 10,
+          paddingHorizontal: compact ? 14 : 16,
+          paddingVertical: 9,
+          borderBottomWidth: 1,
+          borderBottomColor: p.line,
+        }}
+      >
+        <View style={{ width: 14, height: 24, justifyContent: 'center' }}>{mark}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              columnGap: 12,
+              minHeight: 24,
+            }}
+          >
+            <Text style={{ ...type.body, color: p.ink, fontWeight: '600', width: 84 }}>{label}</Text>
+            {children}
+          </View>
+          {below}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            time(Date.now());
-            bump((v) => v + 1);
-          }}
-          style={{ backgroundColor: p.tint, borderRadius: 8, padding: 10 }}
-        >
-          <Text style={{ color: p.accent, fontWeight: '600' }}>刷新结果</Text>
-        </Pressable>
       </View>
-      {kinds.map((k) => (
-        <DailyCard
-          online={online}
-          open={open}
-          key={k}
-          kind={k}
-          p={p}
-          visible={visible}
-          tick={tick}
-          now={now}
-        />
-      ))}
-      <Text style={{ color: p.muted, fontSize: 12, lineHeight: 19 }}>
-        巡检按执行目录和汇总写入时间匹配会话。夜间检查分别列出每天最近一次定时和手动运行。未见记录不代表漏跑。刷新只读取结果。
-      </Text>
-    </ScrollView>
+    );
+  }
+  function results(kind: Kind, on: string, label: string) {
+    const check = checks[kind],
+      rows = check.rows.filter((r) => r.day === on);
+    const nothing = (text: string) =>
+      line(
+        kind + on,
+        known(kind, on) || !check.busy ? (
+          <Glyph mark="unknown" color={p.faint} cut={p.bg} />
+        ) : (
+          <StatusMotion bucket="running" color={tone('running', p).mark} p={p} />
+        ),
+        label,
+        <Text style={{ ...type.body, color: p.muted }}>{text}</Text>,
+      );
+    if (!known(kind, on) && !rows.length) return [nothing(check.busy ? '读取中…' : '没有数据')];
+    return [
+      ...(rows.some((r) => !r.manual) ? [] : [nothing(missing(kind))]),
+      ...rows.map((r, i) =>
+        line(
+          kind + on + i,
+          <Glyph mark={faces[r.state].mark} color={tone(faces[r.state].bucket, p).mark} cut={p.bg} />,
+          label,
+          <>
+            <Text style={{ ...type.body, width: 44, color: tone(faces[r.state].bucket, p).text }}>
+              {faces[r.state].text}
+            </Text>
+            <Text style={{ ...type.body, color: p.ink, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}>
+              {r.detail}
+            </Text>
+            {!!r.url &&
+              go(
+                kind === 'review' ? '飞书报告' : '运行详情',
+                () => openExternalUrl(r.url!),
+                () => '打开失败，请复制链接 ' + r.url,
+              )}
+            {r.session
+              ? go(
+                  r.session.source === 'owner' ? '打开原会话' : '打开匹配会话',
+                  () => open(r.session!),
+                  (e) =>
+                    [e instanceof Error ? e.message : '无法打开会话', r.day, r.session!.agentId].join(' · '),
+                )
+              : kind !== 'nightly' && <Text style={muted}>未匹配到原会话</Text>}
+          </>,
+          !!r.session && !online(r.session.serverId) && (
+            <Text selectable style={muted}>
+              执行机未连接，可能打不开 · <Text style={code}>{r.session.agentId}</Text>
+            </Text>
+          ),
+        ),
+      ),
+    ];
+  }
+  const broken = kinds.filter((k) => checks[k].error),
+    errors = [...new Set(broken.map((k) => checks[k].error))],
+    behind = kinds.filter((k) => old(checks[k])),
+    read = kinds.map((k) => checks[k].at).filter(Boolean),
+    busy = kinds.some((k) => checks[k].busy);
+  const head = { height: 26, justifyContent: 'center' } as const,
+    slot = { height: 36, justifyContent: 'center' } as const;
+  const status = (
+    <PageStatus
+      p={p}
+      narrow={width < 700}
+      busy={busy}
+      sources={kinds.map((k) => ({
+        key: k,
+        label: names[k],
+        level: checks[k].error ? 'error' : checks[k].busy ? 'busy' : old(checks[k]) ? 'off' : 'ok',
+        word: checks[k].at ? '更新于 ' + stamp(checks[k].at) : checks[k].busy ? '读取中' : '没有数据',
+        note: {
+          review: undefined,
+          patrol: '按执行目录和汇总写入时间匹配会话',
+          nightly: '每天各取最近一次定时和手动运行',
+        }[k],
+      }))}
+      word={broken.length ? '读取失败' : behind.length ? '有旧数据' : undefined}
+      at={read.length ? Math.min(...read) : undefined}
+      onRefresh={() => {
+        time(Date.now());
+        bump((v) => v + 1);
+      }}
+      notes={['botlearn-course，日期按 UTC+8。', '未见记录不代表漏跑。刷新只读取结果，不会触发检查。']}
+    />
+  );
+  return (
+    <View ref={root} nativeID="wb-daily" onLayout={onWidth} style={{ flex: 1, backgroundColor: p.bg }}>
+      <Sheet p={p} scope="wb-daily" />
+      {web ? status : <View style={{ alignItems: 'flex-end', padding: 8 }}>{status}</View>}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          padding: compact ? 12 : 16,
+          paddingBottom: 40,
+          gap: 10,
+          width: '100%',
+          maxWidth: 1080,
+          alignSelf: 'center',
+        }}
+      >
+        {errors.map((error) => (
+          <Notice key={error} kind="blocked" p={p} alert>
+            {broken
+              .filter((k) => checks[k].error === error)
+              .map((k) => names[k])
+              .join('、')}
+            ：{error}
+          </Notice>
+        ))}
+        <View
+          style={{
+            borderWidth: 1,
+            borderBottomWidth: 0,
+            borderColor: p.line,
+            borderRadius: 10,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: 2,
+              padding: compact ? 6 : 12,
+              borderBottomWidth: 1,
+              borderBottomColor: p.line,
+            }}
+          >
+            <View style={{ width: compact ? 88 : 168 }}>
+              <View style={head} />
+              {kinds.map((k) => (
+                <Pressable
+                  key={k}
+                  accessibilityRole="button"
+                  accessibilityLabel={names[k] + '，看近 7 天'}
+                  {...selectedState(pick.kind === k)}
+                  onPress={() => choose({ kind: k })}
+                  style={(s: Press) => ({
+                    ...slot,
+                    ...choice(pick.kind === k)(s),
+                    paddingHorizontal: compact ? 5 : 8,
+                  })}
+                >
+                  <Text style={{ ...type.body, color: p.ink, fontWeight: '600' }}>{names[k]}</Text>
+                  {old(checks[k]) && (
+                    <Text
+                      numberOfLines={1}
+                      style={{ ...type.code, fontSize: 11, lineHeight: 14, color: tone('decision', p).text }}
+                    >
+                      旧数据{compact ? '' : ' · ' + stamp(checks[k].at)}
+                    </Text>
+                  )}
+                </Pressable>
+              ))}
+            </View>
+            {week.map((on) => {
+              const active = !pick.kind && on === day,
+                short = on === today ? '今天' : on.slice(compact ? 8 : 5);
+              return (
+                <Pressable
+                  key={on}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    (on === today ? '今天' : on.slice(5)) +
+                    '：' +
+                    kinds.map((k) => names[k] + word(k, on)).join('，')
+                  }
+                  {...selectedState(active)}
+                  onPress={() => choose({ day: on })}
+                  style={(s: Press) => ({
+                    ...choice(active)(s),
+                    flex: 1,
+                    minWidth: 0,
+                    paddingHorizontal: compact ? 2 : 4,
+                  })}
+                >
+                  <View style={head}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        ...type.code,
+                        fontSize: 11.5,
+                        textAlign: 'center',
+                        color: active || on === today ? p.ink : p.muted,
+                      }}
+                    >
+                      {short}
+                    </Text>
+                  </View>
+                  {kinds.map((k) => {
+                    const s = state(k, on),
+                      color = s && tone(faces[s].bucket, p);
+                    return (
+                      <View key={k} style={slot}>
+                        <View
+                          testID="daily-cell"
+                          style={{
+                            height: 28,
+                            borderRadius: 5,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: color ? color.wash : 'transparent',
+                            borderWidth: 1,
+                            borderColor: color ? color.edge : p.line,
+                          }}
+                        >
+                          {s && <Glyph mark={faces[s].mark} color={color!.mark} cut={p.bg} />}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </Pressable>
+              );
+            })}
+          </View>
+          <GroupBar
+            title={pick.kind ? names[pick.kind] : day === today ? '今天' : day.slice(5)}
+            note={pick.kind ? '近 7 天' : day === today ? day.slice(5) : undefined}
+            p={p}
+          />
+          {pick.kind
+            ? checks[pick.kind].at
+              ? [...week]
+                  .reverse()
+                  .flatMap((on) => results(pick.kind!, on, on === today ? '今天' : on.slice(5)))
+              : results(pick.kind, today, '今天')
+            : kinds.flatMap((k) => results(k, day, names[k]))}
+        </View>
+        {!!failed && (
+          <Text selectable style={muted}>
+            {failed}
+          </Text>
+        )}
+      </ScrollView>
+    </View>
   );
 }

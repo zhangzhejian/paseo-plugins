@@ -1,5 +1,6 @@
 import {footer,type Task} from './model';
 import {plainLines} from './decision-context';
+import type {Handoff} from './handoff';
 export type ReplyChoice={text:string;recommended:boolean};
 export function replyChoices(task:Task):{choices:ReplyChoice[];hint:string}{
  const fallback=(hint:string)=>({choices:[],hint});
@@ -18,3 +19,15 @@ export function replyChoices(task:Task):{choices:ReplyChoice[];hint:string}{
  return {choices:marked,hint:'选择只生成草稿；确认发送后，Agent 才会收到指令。'};
 }
 export function choiceDraft(choice:ReplyChoice){return `我选择以下方案，请按此范围执行：\n${choice.text}\n\n其他未明确选择的事项保持待确认。`;}
+/** Draft for the options picked on a handoff card. Decisions without a pick are left open, never assumed. */
+export function pickedDraft(card:Pick<Handoff,'decisions'>,picks:Record<number,string>){
+ const several=card.decisions.length>1;
+ const lines=card.decisions.flatMap((d,i)=>{const option=d.options.find(o=>o.label===picks[i]);return option?[`${several?`${i+1}. `:''}${d.question}\n${several?'   ':''}选 ${option.label}：${option.action}`]:[];});
+ return lines.length?`我的决定：\n${lines.join('\n')}\n\n其他未明确选择的事项保持待确认。`:'';
+}
+/** Swap the previously generated draft for the new one and keep everything the user typed around it. */
+export function mergeDraft(text:string,previous:string,next:string){
+ if(!text.trim())return next;
+ if(previous&&text.includes(previous))return text.replace(previous,()=>next);
+ return next?`${text.trimEnd()}\n\n${next}`:text;
+}

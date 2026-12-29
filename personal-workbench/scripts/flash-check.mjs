@@ -1,146 +1,111 @@
+// 闪动检查：数据刷新、暂停与恢复、换序、改变窗口宽度时，清单和指挥舱都不能变透明、重播入场动画或重画点阵；切换分页和页面时第一帧就要到位。
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 if(!process.env.WORKBENCH_CDP)throw Error('先申请独立 browser-lease');
 const browser=await chromium.connectOverCDP(process.env.WORKBENCH_CDP);
 const out=process.env.WORKBENCH_ARTIFACTS||'artifacts/flash-fix';await mkdir(out,{recursive:true});
-const page=await browser.contexts()[0].newPage();
-const base=process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5196';
-const viewport={width:2140,height:1400};
-const running=value=>page.locator(`.ck-stars[data-running="${value}"]`).waitFor();
+const base=process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5196',viewport={width:2140,height:1400},result={};
+const update=(page,id,patch)=>page.evaluate(detail=>window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail})),{id,patch});
 
-// 从切换之前开始逐帧取样，避免 waitFor 可见后才检查，漏掉第一帧的透明卡片。
-async function checkVisibility(name,change){
+// 从变化之前开始逐帧取样，避免等到可见后才检查，漏掉第一帧的透明内容。
+async function watch(page,name,change,{allow=[],wait=700}={}){
  const monitor=await page.evaluateHandle(()=>{
-  const root=document.getElementById('gallery-fusion');
-  const selectors=['[data-testid="ck-hero"]','[data-testid="ck-panel"]','[data-testid^="ck-row-"]','[data-testid="ck-cell"]','.ck-core','[data-testid^="ck-callout-"]'];
-  const sample={frames:0,starts:[],hidden:null};
-  const onStart=e=>{if(['ck-rise','ck-in','ck-core-in','ck-boot'].includes(e.animationName))sample.starts.push(e.animationName);};
+  const root=document.getElementById('wb-board'),sample={frames:0,starts:[],hidden:null,redraws:0};
+  const onStart=e=>sample.starts.push(e.target.dataset?.testid||e.target.className||e.animationName);
   root.addEventListener('animationstart',onStart);
+  const size=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,'width');
+  Object.defineProperty(HTMLCanvasElement.prototype,'width',{...size,set(v){sample.redraws++;size.set.call(this,v);}});
   let frame;
-  function tick(){
+  (function tick(){
    sample.frames++;
-   for(const selector of selectors){
-    const nodes=root.querySelectorAll(selector);
-    if(!nodes.length)sample.hidden??=selector;
-    for(const node of nodes){
-     const style=getComputedStyle(node);
-     if(!node.getClientRects().length||style.visibility!=='visible'||Number(style.opacity)<1)sample.hidden??=selector;
-    }
-   }
+   const nodes=root.querySelectorAll('[data-testid="cockpit"],[data-testid="cockpit-hero"],[data-testid="cockpit-projects"],[data-testid="task-row"],[data-testid="matrix-hero"]');
+   if(!nodes.length)sample.hidden??='没有内容';
+   for(const node of nodes){const style=getComputedStyle(node);if(!node.getClientRects().length||style.visibility!=='visible'||Number(style.opacity)<1)sample.hidden??=node.dataset.testid;}
    frame=requestAnimationFrame(tick);
-  }
-  tick();
-  return ()=>{cancelAnimationFrame(frame);root.removeEventListener('animationstart',onStart);return sample;};
+  })();
+  return ()=>{cancelAnimationFrame(frame);root.removeEventListener('animationstart',onStart);Object.defineProperty(HTMLCanvasElement.prototype,'width',size);return sample;};
  });
- await change();
- await page.waitForTimeout(1200);
- const sample=await monitor.evaluate(stop=>stop());
- await monitor.dispose();
- assert.ok(sample.frames>1,name+'未采到变化后的帧');
- assert.equal(sample.hidden,null,name+'时内容不可隐藏或淡入');
- assert.deepEqual(sample.starts,[],name+'时不应重播入场动画');
+ await change();await page.waitForTimeout(wait);
+ const sample=await monitor.evaluate(stop=>stop());await monitor.dispose();
+ assert.ok(sample.frames>10,name+'：没有采到变化后的帧');
+ assert.equal(sample.hidden,null,name+'：内容不可隐藏或淡入');
+ assert.deepEqual(sample.starts.filter(s=>!allow.includes(s)),[],name+'：不应重播动画');
  return sample;
 }
+const pixels=page=>page.getByTestId('matrix-hero').evaluate(async box=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return [...box.querySelectorAll('canvas')].map(c=>c.toDataURL());});
 
-async function starMap(width){
- await page.setViewportSize({...viewport,width});
- return page.locator('.ck-stars').evaluate(async box=>{
-  // 等布局和 ResizeObserver 完成。比较画布内容，不受星图外层缩放动画影响。
-  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  const canvases=[...box.querySelectorAll('canvas')];
-  if(!canvases.length)throw Error('缺少星图画布');
-  // 比较星线的位置。GPU 和软件栅格化的抗锯齿边缘可能相差几个色阶。
-  const layers=canvases.map(canvas=>{
-   const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
-   const ink=[];
-   for(let i=3;i<data.length;i+=4)if(data[i]>32)ink.push((i-3)/4);
-   return ink;
+async function cockpit(){
+ const page=await browser.contexts()[0].newPage();
+ try{
+  await page.setViewportSize(viewport);await page.goto(new URL('/?busy&home&dark',base).href);await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.getByRole('button',{name:'暂停指挥舱动效',exact:true}).waitFor();await page.waitForTimeout(900);
+  // 只改结论文字的 60 次连续刷新：点阵不重画、动画不重播。
+  result.refresh=await watch(page,'连续刷新',async()=>{for(let i=0;i<60;i++){await update(page,'busy-28',{summary:'Live update '+i});await page.waitForTimeout(50);}});
+  assert.equal(result.refresh.redraws,0,'文字变化不应重画点阵');
+  // 循环首尾必须连续：呼吸亮度相同，扫光在两端都处于画面之外。
+  const seams=await page.getByTestId('matrix-hero').evaluate(box=>{
+   const at=(el,when,read)=>{const a=el.getAnimations()[0],t=a.effect.getTiming();a.pause();a.currentTime=when==='end'?Number(t.duration)-1:1;const value=read();a.play();return value;};
+   const live=box.querySelector('.live'),scan=box.querySelector('.scan'),frame=box.getBoundingClientRect(),outside=()=>{const r=scan.getBoundingClientRect();return r.right<=frame.left+4||r.left>=frame.right-4;};
+   return {breathe:[at(live,'end',()=>Number(getComputedStyle(live).opacity)),at(live,'start',()=>Number(getComputedStyle(live).opacity))],scan:[at(scan,'end',outside),at(scan,'start',outside)]};
   });
-  return {width:box.clientWidth,height:box.clientHeight,layers};
- });
+  assert.ok(Math.abs(seams.breathe[0]-seams.breathe[1])<.02,'呼吸循环首尾亮度应连续');assert.deepEqual(seams.scan,[true,true],'扫光应在画面外开始和结束');result.seams=seams;
+  const loops=['matrix-live','matrix-scan','wb-hero-hold','running-spinner'];// 循环动效重新开始是预期的，其余都不行
+  result.resume=await watch(page,'暂停再开启',async()=>{await page.getByRole('button',{name:'暂停指挥舱动效',exact:true}).click();await page.getByRole('button',{name:'开启指挥舱动效',exact:true}).click();},{allow:loops});
+  result.reduce=await watch(page,'系统减少动态效果开关切换',async()=>{await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(150);await page.emulateMedia({reducedMotion:'no-preference'});},{allow:loops});
+  result.reorder=await watch(page,'任务插到第一条并加入新项目',async()=>{await update(page,'busy-2',{bucket:'decision',status:'idle',title:'Newest decision',updatedAt:new Date(0).toISOString(),project:'/Projects/flash-check'});await page.getByRole('button',{name:'项目：flash-check',exact:true}).waitFor();},{allow:[...loops,'change-flash','count-motion']});
+  // 缩小再放大窗口：不重建指挥舱，点阵回到完全相同的画面。
+  const deck=await page.getByTestId('cockpit').elementHandle(),original=await pixels(page);
+  for(const width of [1280,960]){
+   await page.setViewportSize({...viewport,width});assert.notDeepEqual(await pixels(page),original,'必须实际改变点阵宽度');
+   assert.ok(await deck.evaluate(el=>el.isConnected),'缩到窄屏不应重建指挥舱');
+   await page.setViewportSize(viewport);await page.waitForTimeout(120);assert.deepEqual(await pixels(page),original,'恢复宽度后点阵应与原来一致');
+  }
+  await page.screenshot({path:`${out}/after.png`});
+  await page.getByRole('tab',{name:/^全部/}).click();await page.getByRole('button',{name:'查看：Live update 59',exact:true}).waitFor();
+ }finally{await page.close();}
+}
+async function queue(){
+ const page=await browser.contexts()[0].newPage();
+ try{
+  await page.setViewportSize({width:1440,height:1000});await page.goto(new URL('/?queue&cards&busy&dark',base).href);await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.getByTestId('task-row').first().waitFor();await page.getByTestId('task-detail').waitFor();await page.waitForTimeout(900);
+  const detail=await page.getByTestId('task-detail').elementHandle();
+  result.queue=await watch(page,'清单连续刷新',async()=>{for(let i=0;i<40;i++){await update(page,'busy-28',{summary:'Queue update '+i});await page.waitForTimeout(50);}});
+  await page.getByText('Queue update 39').first().waitFor();assert.ok(await detail.evaluate(el=>el.isConnected),'刷新别的任务不应重建右侧详情');
+ }finally{await page.close();}
+}
+// 切换当帧的变化是预期的，之后的帧不能再挪动已经画出来的内容。
+async function switching(){
+ const page=await browser.contexts()[0].newPage();
+ try{
+  await page.addInitScript(()=>{window.__moved=[];new PerformanceObserver(list=>{for(const e of list.getEntries())for(const {node} of e.sources){const el=node?.nodeType===1?node:node?.parentElement;window.__moved.push({at:e.startTime,name:el?.dataset.testid||el?.id||el?.textContent.slice(0,20)||'?'});}}).observe({type:'layout-shift'});});
+  result.switches=0;
+  for(const width of [1440,1180,900,390]){
+   await page.setViewportSize({width,height:1000});
+   for(const [query,role,opening,names] of [['/?busy&home&dark','tab',[],['在等你','指挥舱','全部','指挥舱']],['/?fleet&dark','button',['统一待办','Prod 发布','每日检查'],['工作收件箱','统一待办','Prod 发布','每日检查','工作收件箱']]]){
+    const target=name=>page.getByRole(role,{name:role==='tab'?new RegExp(`^${name}( \\d+)?$`):name+'页面'});
+    await page.goto(new URL(query,base).href);await target(names[0]).waitFor();await page.waitForTimeout(500);
+    // 第一次打开时数据陆续到达，内容本来就会变，只要求宽屏在首帧就把工具栏排成一行。
+    for(const name of opening){
+     const gap=await target(name).evaluate(async button=>{button.click();await new Promise(r=>requestAnimationFrame(r));const [tab,input]=['[role="tab"]','input'].map(s=>document.querySelector('#wb-desk '+s)?.getBoundingClientRect().top);return Math.abs(tab-input);});
+     if(name==='统一待办'&&width>=900)assert.ok(gap<12,`${width}px 宽，统一待办首帧应直接是宽屏布局`);
+     await page.waitForTimeout(400);
+    }
+    for(const name of names){
+     const late=await target(name).evaluate(async button=>{
+      button.click();const second=await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      await new Promise(r=>setTimeout(r,300));return window.__moved.filter(m=>m.at>=second).map(m=>m.name);
+     });
+     assert.deepEqual(late,[],`${width}px 宽，切到${name}后内容又挪了位置`);result.switches++;
+    }
+   }
+  }
+ }finally{await page.close();}
 }
 try{
- await page.setViewportSize(viewport);
- await page.goto(new URL('/?busy&dark',base).href);
- await page.emulateMedia({reducedMotion:'no-preference'});
- await page.getByRole('tab',{name:'首页视图',exact:true}).click();
- await running(true);
- await page.waitForTimeout(2000);
- const result=await page.evaluate(async()=>{
-  const root=document.getElementById('gallery-fusion');let starts=[],min=1;
-  const handler=e=>{if(['ck-rise','ck-core-in','ck-boot'].includes(e.animationName))starts.push(e.animationName)};
-  root.addEventListener('animationstart',handler);
-  for(let i=0;i<60;i++){
-   window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'busy-28',patch:{title:'Live update '+i}}}));
-   await new Promise(r=>setTimeout(r,100));
-   for(const e of root.querySelectorAll('[data-testid="ck-panel"]'))min=Math.min(min,Number(getComputedStyle(e).opacity));
-  }
-  root.removeEventListener('animationstart',handler);
-  const seams=['.ck-blip','.ck-sonar','.ck-attn'].map(selector=>{
-   const e=root.querySelector(selector),a=e.getAnimations()[0],timing=a.effect.getTiming(),snap=()=>({opacity:Number(getComputedStyle(e).opacity),fill:getComputedStyle(e).fill,transform:getComputedStyle(e).transform});
-   a.pause();a.currentTime=Number(timing.delay)+Number(timing.duration)-1;const end=snap();
-   a.currentTime=Number(timing.delay)+Number(timing.duration)+1;const start=snap();a.play();return {selector,end,start};
-  });
-  return {starts,min,seams,updated:root.querySelector('[data-testid=ck-row-0]').textContent.includes('Live update 59'),titleOverlay:getComputedStyle(root.querySelector('.ck-title'),'::before').content};
- });
- assert.equal(result.updated,true,'必须实际更新可见任务');
- assert.deepEqual(result.starts,[],'数据刷新不应重播入场动画');assert.equal(result.min,1,'卡片应保持可见');
- assert.equal(result.titleOverlay,'none','标题不再叠加故障闪烁');
- for(const seam of result.seams){assert.ok(Math.abs(seam.end.opacity-seam.start.opacity)<.02,'动画循环边界亮度应连续');assert.equal(seam.start.fill,seam.end.fill,'循环边界不应突然变白');}
- // 人工合成的 pointermove 不会触发 :hover。用真实浏览器指针穿过卡片和圆盘，
- // 同时抽查合成后的标题像素，避免仅靠 DOM 透明度判断整页闪白/闪黑。
- const clip=await page.locator('.ck-title').boundingBox();
- const hero=await page.getByTestId('ck-hero').boundingBox();
- const whites=[];
- for(let i=0;i<16;i++){
-  await page.mouse.move(hero.x+hero.width*(i+.5)/16,hero.y+hero.height*.76,{steps:4});
-  const shot=await page.screenshot({clip});
-  whites.push(await page.evaluate(async src=>{
-   const image=new Image();image.src=src;await image.decode();
-   const ctx=Object.assign(document.createElement('canvas'),{width:image.width,height:image.height}).getContext('2d');
-   ctx.drawImage(image,0,0);
-   const {data}=ctx.getImageData(0,0,image.width,image.height);
-   let n=0;
-   for(let j=0;j<data.length;j+=4)if(data[j]>210&&data[j+1]>210&&data[j+2]>210)n++;
-   return n;
-  },'data:image/png;base64,'+shot.toString('base64')));
- }
- result.pointer={samples:whites.length,min:Math.min(...whites),max:Math.max(...whites)};
- assert.ok(result.pointer.min>0&&result.pointer.min>result.pointer.max*.9,'移过卡片时标题亮像素数突变');
- result.resume=await checkVisibility('暂停再开启',async()=>{
-  await page.getByRole('button',{name:'暂停指挥舱动效',exact:true}).click();
-  await running(false);
-  await page.getByRole('button',{name:'开启指挥舱动效',exact:true}).click();
-  await running(true);
- });
- result.reduce=await checkVisibility('系统减少动态效果开关切换',async()=>{
-  await page.emulateMedia({reducedMotion:'reduce'});await running(false);
-  await page.emulateMedia({reducedMotion:'no-preference'});await running(true);
- });
- result.reorder=await checkVisibility('任务插入队首并加入新项目',async()=>{
-  await page.evaluate(()=>{
-   const patch={bucket:'decision',status:'idle',title:'Newest decision',updatedAt:new Date(0).toISOString(),project:'/Projects/flash-check'};
-   window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'busy-2',patch}}));
-  });
-  await page.locator('[data-testid="ck-row-0"]').first().filter({hasText:'Newest decision'}).waitFor();
-  await page.getByTestId('ck-cell').filter({hasText:'flash-check'}).waitFor();
- });
- const deck=await page.locator("#gallery-fusion").elementHandle();
- const original=await starMap(viewport.width);
- for(const width of [1280,960]){
-  assert.notEqual((await starMap(width)).width,original.width,'必须实际改变星图宽度');
-  assert.ok(await deck.evaluate(el=>el.isConnected),"缩到窄屏不应切到详情或重建指挥舱");
-  const restored=await starMap(viewport.width);
-  assert.equal(restored.layers.length,original.layers.length);
-  for(const [i,layer] of original.layers.entries()){
-   const current=new Set(restored.layers[i]);
-   const overlap=layer.filter(p=>current.has(p)).length/Math.max(layer.length,current.size);
-   console.log('Star pixel overlap',width,i,overlap);
-   assert.ok(overlap>.98,'恢复窗口宽度后星图不应随机跳变');
-  }
- }
- result.stableStarLayers=original.layers.length;
- await page.screenshot({path:`${out}/after.png`});
- await writeFile(`${out}/stability.json`,JSON.stringify({passed:true,...result},null,2));console.log(JSON.stringify(result,null,2));
-}finally{await page.close();await browser.close();}
+ await Promise.all([cockpit(),queue()]);
+ await switching();// 单独跑：同时开第三个标签页时，浏览器会停掉后台页的逐帧回调。
+ await writeFile(`${out}/stability.json`,JSON.stringify({passed:true,...result},null,2));
+ console.log(`Flash checks passed（${result.switches} 次切换无跳动）`,JSON.stringify(Object.fromEntries(Object.entries(result).filter(([,v])=>v.frames).map(([k,v])=>[k,{frames:v.frames,redraws:v.redraws}]))));
+}finally{await browser.close();}

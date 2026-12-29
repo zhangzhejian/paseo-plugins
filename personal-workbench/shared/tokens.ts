@@ -26,10 +26,14 @@ export function costNote(c:ReturnType<typeof combineCost>,fmt:(n:number)=>string
 export const total=(c:Counts)=>c.input+c.cacheWrite+c.cacheRead+c.output;
 export const emptyCounts=():Counts=>({calls:0,input:0,cacheWrite:0,cacheRead:0,output:0,reasoning:0,genMs:0,genOutput:0});
 export function add(a:Counts,b:Counts){for(const k of Object.keys(a) as (keyof Counts)[])a[k]+=b[k];return a;}
+/** 采集端把排在后面的行合成的一行。 */
+export const OTHER='其他';
+/** 采集核心没有自带这几类行的显示名称，只给出编号；不补上就是一行空白。 */
+const unnamed:Record<string,string>={__other__:OTHER,__temporary__:'临时目录',unknown:'未知'};
 export function summarize(snapshots:TokenSnapshot[]){
  const totals=emptyCounts(),previous=emptyCounts(),daily=new Map<string,Counts>();
  const groups={models:new Map<string,Counts>(),sources:new Map<string,Counts>(),projects:new Map<string,Counts>()};
- for(const s of snapshots){add(totals,s.totals);add(previous,s.previous);for(const d of s.daily)daily.set(d.day,add(daily.get(d.day)??emptyCounts(),d));for(const kind of ['models','sources','projects'] as const)for(const r of s[kind]){const key=r.label;groups[kind].set(key,add(groups[kind].get(key)??emptyCounts(),r));}}
+ for(const s of snapshots){add(totals,s.totals);add(previous,s.previous);for(const d of s.daily)daily.set(d.day,add(daily.get(d.day)??emptyCounts(),d));for(const kind of ['models','sources','projects'] as const)for(const r of s[kind]){const key=r.label||unnamed[r.key]||r.key;groups[kind].set(key,add(groups[kind].get(key)??emptyCounts(),r));}}
  return {totals,previous,daily:[...daily].sort(([a],[b])=>a.localeCompare(b)).map(([day,c])=>({day,...c})),...Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,[...v].map(([label,c])=>({label,...c})).sort((a,b)=>total(b)-total(a))])) as Record<'models'|'sources'|'projects',Array<Counts&{label:string}>>};
 }
 /** Align host buckets by timestamp, never by array position (hosts can respond in different 10s buckets). */

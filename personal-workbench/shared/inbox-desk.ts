@@ -71,7 +71,8 @@ export function describeGroup(items: Item[], now: Date, plans: Map<string, Plan>
     focus ||
     (!paused && !waiting && !later && (days === 0 || (review && days < 0 && stage !== '观察中')));
   const project = projectName(primary.project);
-  const clean = primary.title.replace(/^\[(以后|可选|等外部)\]\s*/, '');
+  // 这些前缀已经由标签和分页表达，标题里不再重复。
+  const clean = primary.title.replace(/^\[(以后|可选|等外部)\]\s*/, '').replace(/^生产验收\s*[：:·]\s*/, '');
   const title =
     primary.source === '飞书' &&
     clean.startsWith(primary.project) &&
@@ -137,7 +138,7 @@ export function matches(g: Group, view: string) {
   switch (view) {
     case '今日关注':
       return g.today;
-    case '全部事项':
+    case '全部':
       return true;
     case '到期复查':
       return !!g.age && !g.paused;

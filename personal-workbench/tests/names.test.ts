@@ -1,7 +1,10 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {namesFromMessages} from '../shared/names';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {namesFromMessages,sameRequest} from '../shared/names';import {WRAPUP_PROMPT} from '../shared/handoff';import {plain} from '../client/task-text';
 test('Paseo 会话名保持稳定，本轮任务来自明确请求',()=>{const n=namesFromMessages('我的工作台',['开发个人工作台','修复跨主机缓存']);assert.equal(n.title,'我的工作台');assert.equal(n.titleOrigin,'paseo');assert.equal(n.taskTitle,'修复跨主机缓存');assert.equal(n.taskTitleOrigin,'user');});
 test('简短确认与指代式修改继承前一个明确任务',()=>{for(const ack of ['好的','继续','好的 那你改一下','参考下呢','选项 B'.replace('选项 ',''),'这个优化一下']){const n=namesFromMessages('会话',['实现 Token 跨设备汇总',ack]);assert.equal(n.taskTitle,'实现 Token 跨设备汇总',ack);assert.equal(n.taskTitleOrigin,'inherited');}});
 test('新明确目标替换本轮任务，保留限定词',()=>{const n=namesFromMessages('插件开发',['优化缓存','暂时不要上线，只修改本地标题']);assert.equal(n.taskTitle,'暂时不要上线，只修改本地标题');});
 test('无 Paseo 名称时仅从会话头部生成名称，尾部内容不伪装最初目标',()=>{assert.equal(namesFromMessages('',['修复登录'],['帮我开发个人工作台']).title,'开发个人工作台');assert.equal(namesFromMessages('',['修复登录']).title,'未命名会话');});
 test('不把注入指令、代码块或纯确认当作任务',()=>{const n=namesFromMessages('工作台',['# AGENTS.md instructions\n<INSTRUCTIONS>输出规范</INSTRUCTIONS>\n<environment_context>cwd</environment_context>','```\n删除数据库\n```','好的']);assert.equal(n.taskTitle,'工作台');assert.equal(n.taskTitleOrigin,'session');});
 test('长标题回退满足传输约束，保留摘录截断标记',()=>{const n=namesFromMessages('很长'.repeat(100),[]);assert.equal(Array.from(n.taskTitle).length,80);assert.ok(n.taskTitle.endsWith('…'));});
+test('工作台自己发的收尾消息不当作用户的任务',()=>{const n=namesFromMessages('会话',['核对发布脚本',WRAPUP_PROMPT]);assert.equal(n.taskTitle,'核对发布脚本');assert.equal(n.taskTitleOrigin,'inherited');assert.equal(namesFromMessages('会话',[WRAPUP_PROMPT]).taskTitle,'会话');});
+test('同一句话被截短或去掉客套时认得出来，不同的话不会误判',()=>{assert.ok(sameRequest('帮我看看这个  机制','看看这个 机制呢'));assert.ok(sameRequest('修复登录页倒计时…','修复登录页倒计时不走的问题'));assert.ok(sameRequest('','任何标题'));assert.ok(!sameRequest('修复登录页','优化登录页'));});
+test('标题里不留 Markdown 记号',()=>{assert.equal(plain('更新到 `a226aeb`，见 [PR #7](https://example.com/7)，**已合并**'),'更新到 a226aeb，见 PR #7，已合并');assert.equal(plain('2 * 3 * 4 与单个 ` 保持原样'),'2 * 3 * 4 与单个 ` 保持原样');});

@@ -3,24 +3,33 @@ import {ProdView} from './prod';
 import {InboxView} from './inbox';
 import {replyReceiptReadRpc,replyReceiptClaimRpc,replyReceiptSentRpc} from '../shared/rpc';
 import {createReplyApi} from './reply-api';
-import {preferencesReadRpc,preferencesWriteRpc} from '../shared/rpc';
+import {createLaunchApi} from './launch';
+import {project} from '../shared/prod';
 import {sessionCache} from './session-cache';
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {AppState,View,Text,Pressable} from 'react-native';
-import {TokenScreen} from './token-board';
+import {memo,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {AppState,View} from 'react-native';
+import {useHandoffs,wrapupOn} from './handoff-bridge';
+import {applyHandoffs} from '../shared/handoff-view';
 import {useTokens} from './use-tokens';
 import {getPaseoClient,useHosts,openExternalUrl,useRpc,useSubscription,type PluginScreenProps} from '@getpaseo/plugin/client';
-import {boardRpc,saveRpc,detailRpc,changesRpc,remoteReadRpc,remoteSaveRpc} from '../shared/rpc';
-import type {Board} from '../shared/model';
+import {boardRpc,detailRpc,changesRpc,remoteReadRpc,handoffReadRpc,wrapupRpc} from '../shared/rpc';
+import type {Board,Task} from '../shared/model';
 import {mergeBoards,taskKey,type HostView} from '../shared/fleet';
-import {BoardView,dark,light} from './board';
+import {BoardView,type BoardProps} from './board';
+import {PaneTabs} from './screen-tabs';
+import {usePalette} from './theme';
 import {refreshQueue} from './refresh-queue';
 import {RemoteReader,bounded} from './remote-reader';
 import type {Dispatch,SetStateAction,MutableRefObject} from 'react';
-function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;daily:boolean}){
- const get=useRpc(boardRpc),write=useRpc(saveRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),writeRemote=useRpc(remoteSaveRpc);
- const readPreferences=useRpc(preferencesReadRpc),writePreferences=useRpc(preferencesWriteRpc);
- const preferences=useMemo(()=>({read:()=>readPreferences({}),write:writePreferences}),[readPreferences,writePreferences]);
+/** 隐藏期间不重画；从显示变为隐藏的那一次仍要渲染，页面才知道该停止读数据。 */
+const Frozen=memo(({children}:{on:boolean;children:ReactNode})=><>{children}</>,(prev,next)=>!prev.on&&!next.on);
+/** 第一次打开才挂载，之后切走只是隐藏：搜索、筛选、选中项和滚动位置回来时都还在。 */
+function Kept({on,children}:{on:boolean;children:ReactNode}){
+ const opened=useRef(on);if(on)opened.current=true;
+ return opened.current?<View style={{flex:1,display:on?'flex':'none'}}><Frozen on={on}>{children}</Frozen></View>:null;
+}
+function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;daily:boolean;focus?:BoardProps['focus'];onInbox:(task?:Task)=>void}){
+ const get=useRpc(boardRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),readHandoffs=useRpc(handoffReadRpc),wrapupLocal=useRpc(wrapupRpc);
  const receiptRead=useRpc(replyReceiptReadRpc),receiptClaim=useRpc(replyReceiptClaimRpc),receiptSent=useRpc(replyReceiptSentRpc);
  const listed=useHosts();
  const signature=JSON.stringify([...new Map([{serverId:props.host.id,label:props.host.label,status:'online'},...listed].map(h=>[h.serverId,h])).values()].sort((a,b)=>a.serverId.localeCompare(b.serverId)));
@@ -38,37 +47,40 @@ function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;dail
 
  useEffect(()=>{if(!foreground||!['closed','error'].includes(subscription.status))return;const timer=setTimeout(()=>setRetry(n=>n+1),3000);return()=>clearTimeout(timer);},[foreground,subscription.status,retry]);
  const activeViews=hosts.map(host=>views[host.serverId]??{id:host.serverId,label:host.label,status:'loading' as const,sync:'polling' as const,error:'',updatedAt:''});
- const board=mergeBoards(activeViews,boards);
+ const merged=mergeBoards(activeViews,boards);
+ const handoffs=useHandoffs(merged,{id:props.host.id,read:agentIds=>readHandoffs({agentIds})});
+ const cardsRef=useRef(handoffs.cards);cardsRef.current=handoffs.cards;
+ const withCard=(task:Task)=>applyHandoffs([task],cardsRef.current)[0];
+ const board={...merged,tasks:applyHandoffs(merged.tasks,handoffs.cards)};
  function requireHost(id:string){const host=hostsRef.current.find(h=>h.serverId===id);if(!host||host.status!=='online')throw new Error('来源主机已离线，恢复连接后再操作');return host;}
- const replyApi=createReplyApi(id=>{requireHost(id);return getPaseoClient(id);},async task=>{const hostId=task.hostId??props.host.id,host=requireHost(hostId);const next=hostId===props.host.id?await detail({id:task.id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);return {...next,hostId,hostLabel:host.label,stale:false};},()=>requests.current.forEach(request=>request()),{read:receiptRead,claim:(identity,text)=>receiptClaim({...identity,text}),sent:async(identity,messageId)=>{await receiptSent({...identity,messageId});}});
- // Live token flow for the command center; polling starts when it mounts and stops when it unmounts.
- const liveTokens=useMemo(()=>{const local={id:props.host.id,label:props.host.label};return function useLiveTokens(){return useTokens(local,'7d',30,true,{snapshots:false}).devices;};},[props.host.id,props.host.label]);
- const palette=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
+ const replyApi=createReplyApi(id=>{requireHost(id);return getPaseoClient(id);},async task=>{const hostId=task.hostId??props.host.id,host=requireHost(hostId);const next=hostId===props.host.id?await detail({id:task.id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);return withCard({...next,hostId,hostLabel:host.label,stale:false});},()=>requests.current.forEach(request=>request()),{read:receiptRead,claim:(identity,text)=>receiptClaim({...identity,text}),sent:async(identity,messageId)=>{await receiptSent({...identity,messageId});}});
+ /** 新建工作区和会话。当前设备排在最前，离线设备不列。 */
+ const launchApi=useMemo(()=>createLaunchApi(project,()=>hostsRef.current.filter(h=>h.status==='online').sort((a,b)=>Number(b.serverId===props.host.id)-Number(a.serverId===props.host.id)).map(h=>({id:h.serverId,label:h.label})),id=>{requireHost(id);return getPaseoClient(id);},()=>requests.current.forEach(request=>request())),[props.host.id]);
+ // Token flow and usage for the command center; polling starts when it mounts and stops when it is hidden or unmounts.
+ const liveTokens=useMemo<BoardProps['liveTokens']>(()=>{const local={id:props.host.id,label:props.host.label},kept={current:{}};return function useLiveTokens(range,minutes,visible){return useTokens(local,range,minutes,visible,{kept}).devices;};},[props.host.id,props.host.label]);
+ const palette=usePalette(props.theme);
  const syncState=!foreground?'paused':activeViews.some(h=>h.status==='error'||h.status==='offline')?'fallback':activeViews.some(h=>h.status==='loading'||h.status==='connecting')?'connecting':activeViews.every(h=>h.sync==='live')?'live':'fallback';
- return <>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}{props.daily&&<DailyView p={palette} visible={foreground} online={id=>hosts.some(h=>h.serverId===id&&h.status==='online')} open={({agentId,serverId})=>{if(!props.navigation)throw Error('当前客户端不支持会话跳转');return props.navigation.openAgent({agentId,serverId});}}/>}{props.prod&&<ProdView p={palette} tasks={board.tasks} reply={replyApi} visible={foreground} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/>}{props.unified&&<InboxView p={palette} tasks={board.tasks} reply={replyApi} visible={foreground} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/>}<View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView liveTokens={liveTokens} replyApi={replyApi} preferences={preferences} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
+ return <>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<Kept on={props.daily}><DailyView p={palette} visible={foreground&&props.daily} online={id=>hosts.some(h=>h.serverId===id&&h.status==='online')} open={({agentId,serverId})=>{if(!props.navigation)throw Error('当前客户端不支持会话跳转');return props.navigation.openAgent({agentId,serverId});}}/></Kept><Kept on={props.prod}><ProdView p={palette} tasks={board.tasks} reply={replyApi} launch={launchApi} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} visible={foreground&&props.prod} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><Kept on={props.unified}><InboxView inbox={props.onInbox} p={palette} tasks={board.tasks} reply={replyApi} visible={foreground&&props.unified} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView liveTokens={liveTokens} replyApi={replyApi} localHost={props.host.id} focus={props.focus} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
   refresh={()=>requests.current.forEach(request=>request())}
-  detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return {...task,hostId,hostLabel:host.label,stale:false};}}
-  save={async(task,annotation)=>{
-   const hostId=task.hostId??props.host.id,host=requireHost(hostId);generations.current.set(hostId,(generations.current.get(hostId)??0)+1);
-   let next;
-   if(hostId===props.host.id)next=await write({id:task.id,revision:task.revision,version:task.version,annotation});
-   else{
-    const observation=await reader.observation(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);requireHost(hostId);
-    const input={observation:{...observation,decisionContext:undefined},revision:task.revision,version:task.version,annotation};
-    if(JSON.stringify(input).length>32000)throw new Error('记录超过单次传输大小，请缩短证据或结果文本后保存');
-    next={...await writeRemote(input),decisionContext:observation.decisionContext};
-   }
-   const scoped={...next,hostId,hostLabel:host.label,stale:false};
-   setBoards(prev=>prev[hostId]?{...prev,[hostId]:{...prev[hostId],tasks:prev[hostId].tasks.map(t=>taskKey(t)===taskKey(scoped)?scoped:t)}}:prev);
-   requests.current.get(hostId)?.();return scoped;
+  detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return withCard({...task,hostId,hostLabel:host.label,stale:false});}}
+  missingCards={handoffs.missing}
+  release={async(list:Task[])=>{
+   // 收尾归档: the owning host sends the wrap-up message and archives after the turn if nothing is left for the user.
+   const failed:string[]=[];
+   for(const task of list){const hostId=task.hostId??props.host.id;try{requireHost(hostId);const wrapup=hostId===props.host.id?(agentId:string)=>wrapupLocal({agentId}):wrapupOn(hostId);if(!wrapup)throw Error(`${task.hostLabel??hostId} 没装新版插件`);await wrapup(task.id);}catch(e){failed.push(`${task.title}：${e instanceof Error?e.message:String(e)}`);}}
+   requests.current.forEach(request=>request());
+   if(failed.length)throw Error(failed.join('；'));
   }}
   openAgent={(id,hostId=props.host.id)=>{try{requireHost(hostId);props.navigation?.openAgent({agentId:id,serverId:hostId});}catch(e){setError(e instanceof Error?e.message:String(e));}}}
   openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></View></>;
 }
 
 export function Screen(props:PluginScreenProps){
- const [page,setPage]=useState<'tasks'|'tokens'|'unified'|'prod'|'daily'>('tasks');const p=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
- return <View style={{flex:1,backgroundColor:p.bg}}><View style={{flexDirection:'row',flexWrap:'wrap',gap:4,paddingHorizontal:8,paddingVertical:6,borderBottomWidth:1,borderColor:p.line,backgroundColor:p.panel}}>{(['tasks','unified','prod','daily','tokens'] as const).map((key,i)=><Pressable key={key} accessibilityRole="button" accessibilityLabel={['工作收件箱页面','统一待办页面','Prod 发布页面','每日检查页面','Token 用量页面'][i]} accessibilityState={{selected:page===key}} onPress={()=>setPage(key)} style={{paddingVertical:6,paddingHorizontal:6,borderRadius:7,backgroundColor:page===key?p.tint:'transparent'}}><Text style={{color:page===key?p.accent:p.muted,fontSize:13,fontWeight:page===key?'700':'500'}}>{['工作收件箱','统一待办','Prod 发布','每日检查','Token 用量'][i]}</Text></Pressable>)}</View><View style={{flex:1,display:page!=='tokens'?'flex':'none'}}><TaskScreen daily={page==='daily'} prod={page==='prod'} unified={page==='unified'} key={props.host.id} {...props}/></View><View style={{flex:1,display:page==='tokens'?'flex':'none'}}><TokenScreen local={props.host} p={p} visible={page==='tokens'} openAgent={(id,hostId)=>props.navigation?.openAgent({agentId:id,serverId:hostId})}/></View></View>;
+ // 侧栏的「查看用量」带参数打开：直接到指挥舱。每次点击的时间不同，已经打开时也会切过去。
+ const asked=props.params?.view==='tokens'?Number(props.params.at)||1:0,[pane,setPane]=useState(0),[focus,setFocus]=useState<BoardProps['focus']>(asked?{tab:'home',at:asked}:undefined);
+ useEffect(()=>{if(asked){setFocus({tab:'home',at:asked});setPane(0);}},[asked]);
+ const p=usePalette(props.theme);
+ return <View style={{flex:1,backgroundColor:p.bg}}><PaneTabs value={pane} onChange={setPane} p={p}/><TaskScreen unified={pane===1} prod={pane===2} daily={pane===3} focus={focus} onInbox={task=>{setFocus({key:task&&taskKey(task),at:Date.now()});setPane(0);}} key={props.host.id} {...props}/></View>;
 }
 
 type Host={serverId:string;label:string;status:string};

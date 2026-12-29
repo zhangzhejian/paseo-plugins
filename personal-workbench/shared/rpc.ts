@@ -12,11 +12,12 @@ import {observationSchema} from './fleet';
 export const remoteReadRpc=defineRpc({name:'workbench.remote.read',input:observationSchema,output:taskSchema});
 export const remoteSaveRpc=defineRpc({name:'workbench.remote.save',input:z.object({observation:observationSchema,revision:z.string().max(128),version:z.number().int().nonnegative(),annotation:annotationSchema}),output:taskSchema});
 
-import {preferencesSchema} from './views';
-export const preferencesReadRpc=defineRpc({name:'workbench.preferences.read',input:z.object({}),output:preferencesSchema});
-export const preferencesWriteRpc=defineRpc({name:'workbench.preferences.write',input:preferencesSchema,output:preferencesSchema});
-
 import {replyIdentity,receiptSchema} from './reply-ledger';
 export const replyReceiptReadRpc=defineRpc({name:'workbench.reply.read',input:replyIdentity,output:receiptSchema.nullable()});
 export const replyReceiptClaimRpc=defineRpc({name:'workbench.reply.claim',input:replyIdentity.extend({text:z.string().trim().min(1).max(12000)}),output:receiptSchema});
 export const replyReceiptSentRpc=defineRpc({name:'workbench.reply.sent',input:replyIdentity.extend({messageId:z.string().min(1).max(256)}),output:receiptSchema});
+
+import {handoffEntrySchema as handoffEntry} from './handoff';
+export const handoffReadRpc=defineRpc({name:'workbench.handoff.read',input:z.object({agentIds:z.array(z.string().min(1).max(256)).max(500)}),output:z.record(z.string(),z.array(handoffEntry))});
+export const handoffCoverageRpc=defineRpc({name:'workbench.handoff.coverage',input:z.object({}),output:z.record(z.string(),z.object({tool:z.number(),fork:z.number(),none:z.number()}))});
+export const wrapupRpc=defineRpc({name:'workbench.wrapup',input:z.object({agentId:z.string().min(1).max(256)}),output:z.object({ok:z.literal(true),archived:z.boolean().describe('true = 工作目录已不存在，没有发消息，直接归档')})});

@@ -1,232 +1,170 @@
-import {ReplyComposer} from './reply-composer';
 import type {ReplyApi} from './reply-api';
-import {DecisionBrief} from './decision-context';
-import {useWorkViews,ArrangementControls,Chip,FilterPanel,SavedViews,ViewNotices,viewModes,type PreferenceApi} from './work-views';
-import {scopeTasks,visibleTasks,groupOf,defaultFilter,deferred,type ViewFilter} from '../shared/views';
-import {memo,useCallback,useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,Text,TextInput,View,useWindowDimensions} from 'react-native';
-import {FusionHome,type LiveTokenSource} from './overview';
-import {HostFilter,SearchFilter,SyncControl,SyncPanel,ViewTabs} from './top-bar';
-import {MotionProvider,StatusMotion,ActivityTrack,ChangeFlash,CountMotion} from './motion';
+import {Detail} from './detail';
+import {buildQueue,kindLabels,kindOf,kinds,type Kind} from '../shared/handoff-view';
+import {everything,projectOf,scopeTasks,sortTasks,type Scope} from '../shared/views';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {ScrollView,Text,View,useWindowDimensions,type TextInput} from 'react-native';
+import {FusionHome,type TokenSource} from './overview';
+import {hostLevel,hostWords,PageStatus} from './page-status';
+import {MotionProvider} from './motion';
+import {faces,ReleaseBar,SessionList,type SessionGroup} from './session-list';
+import {revealActiveRow} from './task-row';
+import {baseName} from './task-text';
+import {type,web,type Palette} from './theme';
+import {Button,Empty,FilterButton,Filters,Notice,SearchBox,Segmented,Sheet,Toolbar,useHotkeys,useOwnWidth,type Filter} from './ui';
 import {taskKey} from '../shared/fleet';
-import {artifactLinks,buckets,labels,stageKeys,stageLabels,type Annotation,type Board,type Bucket,type Task} from '../shared/model';
-export type Palette={bg:string;panel:string;ink:string;muted:string;line:string;accent:string;onAccent:string;tint:string};
-export const light:Palette={bg:'#F6F7FB',panel:'#FFFFFF',ink:'#22253D',muted:'#73788D',line:'#E8EAF2',accent:'#6155D9',onAccent:'#FFFFFF',tint:'#F0EEFC'};
-export const dark:Palette={bg:'#13151F',panel:'#1C1F2D',ink:'#ECECF5',muted:'#A1A5BD',line:'#303447',accent:'#B5AAFF',onAccent:'#211B37',tint:'#302B49'};
-export type BoardProps={liveTokens?:LiveTokenSource;replyApi?:ReplyApi;preferences?:PreferenceApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;save:(task:Task,annotation:Annotation)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
-  /** First view on open; the plugin always starts on the home page (the preview harness may start elsewhere). */
-  initialLayout?:Layout};
-const tones:Record<Bucket,{color:string;light:string;dark:string;bright:string;icon:string}>={
- decision:{color:'#A65300',light:'#FFF0D6',dark:'#493318',bright:'#FFC76A',icon:'!'},
- action:{color:'#7637BF',light:'#F1E6FF',dark:'#39274D',bright:'#D4ADFF',icon:'↗'},
- blocked:{color:'#BB2839',light:'#FFE7EB',dark:'#4B242E',bright:'#FF9CAA',icon:'×'},
- review:{color:'#076E63',light:'#DDF5EF',dark:'#193F38',bright:'#80DECA',icon:'◈'},
- running:{color:'#185BC6',light:'#E5EEFF',dark:'#233958',bright:'#9EC6FF',icon:'▶'},
- unknown:{color:'#575D70',light:'#ECEEF3',dark:'#343847',bright:'#CACFE0',icon:'?'},
- accepted:{color:'#22733A',light:'#E2F4E5',dark:'#233D2B',bright:'#A4DDAF',icon:'✓'},
-};
-const tone=(bucket:Bucket,p:Palette)=>({color:p===dark?tones[bucket].bright:tones[bucket].color,bg:p===dark?tones[bucket].dark:tones[bucket].light});
-function StatusBadge({bucket,p}:{bucket:Bucket;p:Palette}){const c=tone(bucket,p);return <View accessibilityLabel={labels[bucket]} style={{flexDirection:'row',alignItems:'center',gap:6,alignSelf:'flex-start',backgroundColor:c.bg,borderRadius:7,paddingHorizontal:10,paddingVertical:6}}><StatusMotion bucket={bucket} color={c.color}/><Text style={{color:c.color,fontWeight:'700',fontSize:12}}>{labels[bucket]}</Text></View>;}
-function Button({label,text,onPress,p,primary=false,disabled=false,small=false,selected}:{label:string;text?:string;onPress:()=>void;p:Palette;primary?:boolean;disabled?:boolean;small?:boolean;selected?:boolean}){return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected===undefined?undefined:{selected}} disabled={disabled} onPress={onPress} style={({pressed})=>({alignSelf:'flex-start',paddingHorizontal:small?11:14,paddingVertical:small?7:10,borderRadius:8,borderWidth:1,borderColor:primary?p.accent:p.line,backgroundColor:primary?p.accent:p.panel,opacity:disabled?.45:pressed?.7:1})}><Text style={{color:primary?p.onAccent:p.ink,fontSize:small?12:13,fontWeight:'600'}}>{text??label}</Text></Pressable>;}
-/** Markdown links read as their label in summaries; the full reply keeps the original text. */
-const plain=(text:string)=>text.replace(/\[([^\]\n]{1,160})\]\((https?:\/\/[^\s)]+)\)/g,'$1');
-function Notice({kind,p,alert=false,children}:{kind:Bucket;p:Palette;alert?:boolean;children:React.ReactNode}){const c=tone(kind,p);return <View style={{backgroundColor:c.bg,borderRadius:8,paddingHorizontal:12,paddingVertical:9}}><Text accessibilityRole={alert?'alert':undefined} style={{color:c.color,fontSize:13,lineHeight:20}}>{children}</Text></View>;}
-function Panel({title,p,children}:{title:string;p:Palette;children:React.ReactNode}){return <View style={{backgroundColor:p.bg,borderRadius:10,padding:14,gap:8}}><Text style={{color:p.muted,fontSize:11,fontWeight:'700'}}>{title}</Text>{children}</View>;}
-function Field({label,value,onChange,p,placeholder=''}:{label:string;value:string;onChange:(text:string)=>void;p:Palette;placeholder?:string}){return <View style={{gap:7}}><Text style={{color:p.muted,fontSize:12,fontWeight:'600'}}>{label}</Text><TextInput accessibilityLabel={label} multiline value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted} style={{color:p.ink,borderColor:p.line,borderWidth:1,backgroundColor:p.bg,borderRadius:10,padding:13,fontSize:14,lineHeight:22,minHeight:70,textAlignVertical:'top'}}/></View>;}
-/** Waiting time since the session last changed, e.g. "等了 2 小时". */
-export function age(iso:string,now=Date.now()){const m=Math.max(0,Math.floor((now-Date.parse(iso))/60000));if(!Number.isFinite(m))return '';if(m<1)return '刚刚';if(m<60)return `${m} 分钟前`;if(m<1440)return `${Math.floor(m/60)} 小时前`;return `${Math.floor(m/1440)} 天前`;}
-/** Keep the latest conclusion prominent; session identity and current request stay distinct. */
-const taskNameNote=(t:Task)=>t.taskTitleOrigin==='inherited'?'（承接前一个明确请求）':t.taskTitleOrigin==='session'||!t.taskTitle?'（暂用会话名称）':'（用户请求摘录）';
-const headline=(t:Task)=>t.summary&&t.summary!==t.reason?t.summary:(t.taskTitle||t.title);
-function CardLines({lines,p,compact=false}:{lines:string[];p:Palette;compact?:boolean}){
-  return <View style={{gap:compact?4:7}}>{lines.map((line,i)=>{const recommended=/推荐/.test(line),silent=/不回复|沉默/.test(line);
-    return <View key={i} style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}><Text style={{width:14,color:recommended?p.accent:p.muted,fontSize:compact?12:13,lineHeight:compact?19:22,fontWeight:'700'}}>{recommended?'★':silent?'↳':'·'}</Text><Text selectable={!compact} style={{flex:1,color:recommended?p.ink:p.muted,fontWeight:recommended?'600':'400',fontStyle:silent?'italic':'normal',fontSize:compact?12:13,lineHeight:compact?19:22}}>{plain(line)}</Text></View>;})}</View>;
-}
-function Detail({task,latest,p,onSave,onClose,openAgent,openLink,onDirty,preview,arrangement,replyApi,onNext,position}:{task:Task;latest:Task|undefined;p:Palette;onSave:BoardProps['save'];onClose?:()=>void;openAgent:BoardProps['openAgent'];openLink:BoardProps['openLink'];onDirty:(dirty:boolean)=>void;preview?:boolean;arrangement?:React.ReactNode;replyApi?:ReplyApi;onNext?:()=>void;position?:string}){
-  const [draft,setDraft]=useState<Annotation>(()=>structuredClone(task.annotation));
-  const [current,setCurrent]=useState(task),[saving,setSaving]=useState(false),[message,setMessage]=useState(''),[original,setOriginal]=useState(false),[decisionOpen,setDecisionOpen]=useState(false),[recordsOpen,setRecordsOpen]=useState(false),[infoOpen,setInfoOpen]=useState(false),[arrangementOpen,setArrangementOpen]=useState(false);
-  useEffect(()=>{onDirty(JSON.stringify(draft)!==JSON.stringify(current.annotation));},[draft,current.annotation,onDirty]);
-  const stale=!!latest&&(latest.stale||latest.revision!==current.revision||latest.version!==current.version||latest.bucket!==current.bucket);
-  const patch=(key:'goal'|'result'|'limitations',value:string)=>setDraft(d=>({...d,[key]:value}));
-  async function commit(accepted:boolean){setSaving(true);setMessage('');try{const next=await onSave(current,{...draft,accepted});setCurrent(next);setDraft(structuredClone(next.annotation));setMessage(accepted?'本轮验收已保存':'记录已保存');}catch(e){setMessage(e instanceof Error?e.message:String(e));}finally{setSaving(false);}}
-  const heading=(text:string)=><Text style={{color:p.ink,fontSize:15,fontWeight:'700',paddingTop:4}}>{text}</Text>;
-  const field=(label:string,key:'goal'|'result'|'limitations',placeholder:string)=><Field label={label} value={draft[key]} onChange={v=>patch(key,v)} p={p} placeholder={placeholder}/>;
-  const links=artifactLinks(current.reply);
-  const bucket=latest?.bucket??current.bucket;
-  const nextStep:Record<Bucket,string>={decision:'到会话中回复 Agent，确认下一步。',action:'查看 Agent 提出的操作，完成后回到会话告知。',blocked:'到会话中查看阻塞原因，确认如何继续。',review:'查看交付结果，确认是否符合你的要求。',running:'Agent 正在处理，暂时无需操作。',unknown:'到会话中查看最新进展。',accepted:'你已核查这一版结果，暂时无需操作。'};
-  const actionLabel=['decision','action'].includes(bucket)?'去会话回复':'去会话查看';
-  const section=(label:string,open:boolean,toggle:()=>void,closed=label)=><Chip text={open?`收起${label}`:closed} active={open} p={p} onPress={toggle}/>;
-  return <View style={{backgroundColor:p.panel,borderWidth:1,borderColor:p.line,borderRadius:14,padding:20,gap:16}}>
-    <View style={{flexDirection:'row',alignItems:'center',gap:10}}><StatusBadge bucket={bucket} p={p}/><Text numberOfLines={1} style={{color:p.muted,fontSize:12,flex:1,minWidth:0}}>{[preview?'演示会话 · 非真实待办':'',current.hostLabel,age(current.updatedAt)].filter(Boolean).join(' · ')}</Text>{!!position&&<Text style={{color:p.muted,fontSize:12,fontVariant:['tabular-nums']}}>{position}</Text>}{!!onNext&&<Button label="下一条" text="下一条 ›" onPress={onNext} p={p} small/>}{!!onClose&&<Button label="关闭详情" onPress={onClose} p={p} small/>}</View>
-    <Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700',color:p.ink,lineHeight:28}}>{current.title}</Text>
-    {stale&&<Notice kind="blocked" p={p} alert>{latest?.stale?'来源数据尚未核实，暂不能保存；你的草稿保留在这里。':'会话已有更新；你的草稿保留在这里，请核对最新内容后再保存。'}</Notice>}
-    {!!current.warning&&<Notice kind="decision" p={p}>{current.warning}</Notice>}
-    <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'flex-start',gap:8}}>{!!replyApi&&<ReplyComposer task={latest??current} api={replyApi} p={p} openLink={openLink} openAgent={()=>openAgent(current.id,current.hostId)} preview={preview}/>}<Button label={actionLabel} onPress={()=>openAgent(current.id,current.hostId)} p={p} primary={!replyApi||!['decision','action'].includes(bucket)} disabled={!!latest?.stale}/>{links.map(x=><Button key={x.url} label={x.label} text={`↗ ${x.label}`} onPress={()=>openLink(x.url)} p={p}/>)}</View>
-    {['decision','action'].includes(bucket)?<DecisionBrief context={current.decisionContext} p={p} stale={!!stale}/>:<>
-    <View style={{gap:6}}><Text style={{color:p.muted,fontSize:12,fontWeight:'600'}}>{['running','accepted'].includes(bucket)?'现在的进展':'需要你做什么'}</Text><Text style={{color:p.ink,fontSize:14,lineHeight:23}}>{nextStep[bucket]}</Text></View>
-    <View style={{backgroundColor:p.tint,padding:16,borderRadius:10,gap:10}}><Text style={{color:p.accent,fontSize:12,fontWeight:'700'}}>Agent 的最新回复</Text><Text selectable style={{color:p.ink,fontSize:14,lineHeight:23}}>{['running','initializing'].includes(current.status)?'正在处理，完成后会在这里显示回复。':plain(current.summary)}</Text>{!!current.card?.length&&<CardLines lines={current.card} p={p}/>}</View>
-    </>}
-    {preview&&<Text style={{color:p.muted,fontSize:11}}>这是演示内容，按钮只展示跳转提示，不会发送回复或安装插件。</Text>}
-    <View style={{borderTopWidth:1,borderTopColor:p.line,paddingTop:14,flexDirection:'row',flexWrap:'wrap',gap:7}}>
-     {section('完整回复',original,()=>setOriginal(v=>!v),'查看完整回复')}
-     {section('会话信息',infoOpen,()=>setInfoOpen(v=>!v))}
-     {!!arrangement&&section('个人安排',arrangementOpen,()=>setArrangementOpen(v=>!v))}
-     {section('我的备注与核查记录',recordsOpen,()=>setRecordsOpen(v=>!v))}
-    </View>
-    {original&&<Panel title="完整回复" p={p}><Text selectable style={{color:p.ink,fontSize:13,lineHeight:22}}>{current.reply||'当前还没有可显示的回复。'}</Text></Panel>}
-    {infoOpen&&<Panel title="会话信息" p={p}><Text selectable style={{color:p.muted,fontSize:12,lineHeight:20}}>本轮请求：{current.taskTitle||current.title} {taskNameNote(current)}</Text><Text selectable style={{color:p.muted,fontSize:12,lineHeight:20}}>{current.workspace}{'\n'}{current.provider} · {current.id}</Text><Text selectable style={{color:p.muted,fontSize:11}}>{current.source||'当前没有回复来源'}</Text></Panel>}
-    {!!arrangement&&arrangementOpen&&<Panel title="个人安排" p={p}>{arrangement}</Panel>}
-    {recordsOpen&&<View style={{gap:16}}><Text style={{color:p.muted,fontSize:12,lineHeight:20}}>可选记录，已有内容保留在这里。保存仅更新你的记录；回复 Agent 请使用上方会话入口。</Text>
-    {heading('我的备注')}
-    {field('任务目标','goal','补充这件事要做到什么范围')}
-    {field('实际结果','result','记录你核查后的结果；Agent 原文保留在下方')}
-    {field('限制与未完成事项','limitations','未上线、未验证、外部依赖或剩余风险')}
-    <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>{heading('我的决策备注')}<Chip text={decisionOpen?'收起决策内容':'展开决策内容'} active={decisionOpen} p={p} onPress={()=>setDecisionOpen(v=>!v)}/></View>
-    {decisionOpen&&<><Text style={{color:p.muted,fontSize:12,lineHeight:20}}>整理决定所需的信息。保存仅记录到工作台，不授予权限，也不向 Agent 发送消息。需要回复时打开原会话。</Text>
-    {([['question','需要决定 / 操作什么'],['context','背景与此时需要介入的原因'],['options','选项及各自影响'],['recommendation','推荐项与依据'],['waiting','不回复时如何处理']] as const).map(([key,label])=><Field key={key} label={label} value={draft.decision[key]} onChange={value=>setDraft(d=>({...d,decision:{...d.decision,[key]:value}}))} p={p} placeholder={key==='waiting'?'尚未说明；沉默不代表批准':''}/>)}
-    </>}
-    {heading('分阶段验收')}
-    <Text style={{color:p.muted,fontSize:12,lineHeight:20}}>“已验证”由你核查后标记，并填写证据。无需上线等阶段可选“不适用”，说明原因。新一轮内容将重新验收。</Text>
-    {stageKeys.map((key,index)=><View key={key} style={{borderColor:p.line,borderWidth:1,borderRadius:10,padding:14,gap:12}}>
-      <View style={{flexDirection:'row',alignItems:'center',gap:10,flexWrap:'wrap'}}><Text style={{color:p.accent,fontSize:12,fontWeight:'700'}}>0{index+1}</Text><Text style={{color:p.ink,fontSize:14,fontWeight:'700',flex:1,minWidth:90}}>{stageLabels[key]}</Text><View style={{flexDirection:'row',gap:6}}>{([['unknown','未验证'],['verified','已验证'],['na','不适用']] as const).map(([status,label])=><Button key={status} small label={`${stageLabels[key]}：${label}`} text={label} p={p} primary={draft.stages[key].status===status} selected={draft.stages[key].status===status} onPress={()=>setDraft(d=>({...d,accepted:false,stages:{...d.stages,[key]:{...d.stages[key],status}}}))}/>)}</View></View>
-      <Field label={`${stageLabels[key]}证据 / 不适用原因`} p={p} value={draft.stages[key].evidence} onChange={evidence=>setDraft(d=>({...d,accepted:false,stages:{...d.stages,[key]:{...d.stages[key],evidence}}}))} placeholder="例如：测试命令、结果和文件路径，或发布记录 / 验证链接"/>
-    </View>)}
-    <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}><Button label="保存记录" onPress={()=>void commit(draft.accepted)} p={p} disabled={saving||stale}/><Button label={current.annotation.accepted?'撤销本轮验收':'确认本轮验收'} onPress={()=>void commit(!current.annotation.accepted)} p={p} primary disabled={saving||stale||(!current.annotation.accepted&&!['review','unknown'].includes(current.bucket))}/></View>
-    {!!message&&<Text accessibilityRole="alert" style={{color:p.accent,lineHeight:22}}>{message}</Text>}
-    </View>}
-  </View>;
-}
-export type Layout='home'|'list';
-const BucketButton=memo(function BucketButton({bucket,p,wide,active,number,onShow}:{
-  bucket:Bucket|'all';p:Palette;wide:boolean;active:boolean;number:number;onShow:(bucket:Bucket|'all')=>void
-}){
-    const c=bucket==='all'?{color:p.accent,bg:p.tint}:tone(bucket,p);
-    const label=bucket==='all'?'全部状态':labels[bucket];
-    return <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${number}`} accessibilityState={{selected:active}} onPress={()=>onShow(bucket)} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:10,paddingVertical:wide?8:7,borderRadius:8,backgroundColor:active?c.bg:pressed?p.bg:wide?'transparent':p.panel,borderWidth:wide?0:1,borderColor:active?c.color:p.line,opacity:number||active?1:.6})}>
-      {bucket==='all'?<Text style={{color:c.color,fontSize:13,width:16,textAlign:'center'}}>▤</Text>:number>0?<StatusMotion bucket={bucket} color={c.color}/>:<Text style={{color:c.color,fontSize:13,width:16,textAlign:'center'}}>{tones[bucket].icon}</Text>}<Text style={{color:active?c.color:p.ink,fontSize:13,fontWeight:active?'700':'500',flexGrow:wide?1:0}}>{label}</Text><CountMotion value={number}><Text style={{color:number?c.color:p.muted,fontSize:12,fontWeight:'700',fontVariant:['tabular-nums']}}>{number}</Text></CountMotion>
-    </Pressable>;
-});
+import type {Board,Task} from '../shared/model';
+
+/** 四类会话各一页，互不重叠；「全部」是它们的总和。 */
+export type Tab=Kind|'all'|'home';
+export type BoardProps={liveTokens?:TokenSource;replyApi?:ReplyApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;release?:(tasks:Task[])=>Promise<void>;missingCards?:string[];preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
+  /** 打开工作台的这台设备：它的会话在清单里不写设备名。 */
+  localHost?:string;
+  /** The plugin always starts on what is waiting for the user (the preview harness may start elsewhere). */
+  initialTab?:Tab;
+  /** 从别的页面跳来时要打开的会话，没写会话就打开 `tab`（默认「在等你」）；`at` 每次不同，同一个会话可以再次打开。 */
+  focus?:{key?:string;tab?:Tab;at:number}};
+const keys=[[['J','K'],'上一条、下一条'],[['O'],'打开会话'],[['/'],'搜索'],[['1–6'],'切换分页']] as const;
 
 export function BoardView(props:BoardProps){return <MotionProvider enabled={props.syncState!=='paused'}><BoardContent {...props}/></MotionProvider>;}
 function BoardContent(props:BoardProps){
-  const {board,loading,error,palette:p,refresh,save,openAgent,openLink}=props;
-  const [dirty,setDirty]=useState(false);
-  const detailRequest=useRef(0),currentDetail=useRef<Task|null>(null),savingDetail=useRef(false);
+  const {board,loading,error,palette:p,refresh,openAgent,openLink}=props;
+  const detailRequest=useRef(0),currentDetail=useRef<Task|null>(null),root=useRef<View>(null),main=useRef<ScrollView>(null),search=useRef<TextInput>(null);
   const [detailError,setDetailError]=useState(''),[opening,setOpening]=useState(false);
-  const work=useWorkViews(props.preferences);
   const [now,setNow]=useState(Date.now);useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
-  const {host:hostFilter,bucket:filter,query}=work.filter;
-  const updateFilter=(change:Partial<ViewFilter>)=>work.setFilter(f=>({...f,...change}));
-  const setHostFilter=(host:string)=>updateFilter({host}),setQuery=(query:string)=>updateFilter({query});
-  const [selected,setSelected]=useState<Task|null>(null),[filtersOpen,setFiltersOpen]=useState(false);
-  // The fusion command deck is the home page: every visit starts there; other views are a tab away.
-  const [layout,setLayout]=useState<Layout>(props.initialLayout??'home');
-  const setFilter=work.setFilter;
-  const showBucket=useCallback((bucket:Bucket|'all')=>{
-    setFilter(f=>({...f,bucket}));
-    setLayout('list');
-  },[setFilter]);
-  const {width}=useWindowDimensions(),wide=width>=1100;
+  const [tab,setTab]=useState<Tab>(props.initialTab??props.focus?.tab??'needs'),[scope,setScope]=useState(everything),[filtersOpen,setFiltersOpen]=useState(false);
+  const [selected,setSelected]=useState<Task|null>(null),[sent,setSent]=useState<ReadonlyMap<string,string>>(()=>new Map());
+  const patch=(change:Partial<Scope>)=>setScope(s=>({...s,...change}));
+  // Paseo 自己的侧栏会占去一部分窗口，所以按面板的实际宽度决定列表和详情是否并排。
+  const windowWidth=useWindowDimensions().width,[measured,onMeasure]=useOwnWidth(root),width=measured||windowWidth;
+  const wide=width>=860,narrow=width<700,stacked=width<760,dashboard=tab==='home';
   const openRequest=useRef(0),wideRef=useRef(wide);wideRef.current=wide;
-  const hostOptions=board?.hosts??[];
-  const viewTitle=({inbox:'收件箱',needs:'现在需要我',focus:'本次专注',later:'稍后处理',everything:'全部记录'})[work.filter.mode];
-  const all=scopeTasks(board?.tasks??[],work.filter,work.prefs.arrangements,now),tasks=layout==='home'?[]:visibleTasks(all,work.filter);
+  const hosts=board?.hosts??[],multiHost=hosts.length>1,tasks=board?.tasks??[];
+  // 重新打开时先用上次缓存：设备核对完之前按缓存里的状态归类，免得清单先空一下。
+  const checking=(t:Task)=>hosts.some(h=>h.id===t.hostId&&h.status==='cached');
+  const kind=(t:Task)=>kindOf(t,now,checking(t));
+  // 收尾消息发出后到这一轮结束前算“已发”；会话有了新回复却还在，就按它自己的状态显示。
+  const wrapping=(t:Task)=>sent.has(taskKey(t))&&(sent.get(taskKey(t))===t.revision||kind(t)==='running');
+  const scoped=useMemo(()=>scopeTasks(tasks,scope),[board,scope,now]);
+  const groupsOf=(key:Tab):SessionGroup[]=>{
+    if(key==='home')return [];
+    if(key==='needs')return buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'||!g.tasks.length?[]:[{key:g.group,title:g.label,...faces[g.group],tasks:g.tasks}]);
+    const list=sortTasks(key==='all'?scoped:scoped.filter(t=>kind(t)===key),scope.sort);
+    if(scope.sort!=='project')return list.length?[{key,tasks:list}]:[];
+    return [...new Set(list.map(projectOf))].map(project=>({key:project,title:baseName(project),tasks:list.filter(t=>projectOf(t)===project)}));
+  };
+  const groups=useMemo(()=>groupsOf(tab),[tab,scoped]);
+  // 「上一条 / 下一条」和 J / K 跟随屏幕上看到的顺序。
+  const order=groups.flatMap(g=>g.tasks);
   // The latest open request wins; an automatic pick is dropped if the window has narrowed meanwhile.
-  async function select(t:Task,auto=false){if(t.stale){setDetailError('数据尚未核实（缓存更新、离线或读取失败），同步成功后再打开详情');return;}const request=++openRequest.current;autoSelected.current=auto;setOpening(true);setDetailError('');try{const next=props.detail?await props.detail(t.id,t.hostId):t;if(request!==openRequest.current||auto&&!wideRef.current)return;setDirty(false);currentDetail.current=next;setSelected(next);}catch(e){if(request===openRequest.current)setDetailError(String(e));}finally{if(request===openRequest.current)setOpening(false);}}
-  async function saveDetail(task:Task,annotation:Annotation){savingDetail.current=true;try{const next=await save(task,annotation);currentDetail.current=next;return next;}finally{savingDetail.current=false;}}
-  const latestSelected=board?.tasks.find(t=>taskKey(t)=== (selected?taskKey(selected):null))??(selected?.hostId&&!hostOptions.some(h=>h.id===selected.hostId)?{...selected,stale:true}:undefined);
+  async function select(t:Task,auto=false){if(t.stale){setDetailError('数据尚未核实（缓存更新、离线或读取失败），同步成功后再打开详情');return;}const request=++openRequest.current;autoSelected.current=auto;setOpening(true);setDetailError('');try{const next=props.detail?await props.detail(t.id,t.hostId):t;if(request!==openRequest.current||auto&&!wideRef.current)return;currentDetail.current=next;setSelected(next);}catch(e){if(request===openRequest.current)setDetailError(String(e));}finally{if(request===openRequest.current)setOpening(false);}}
+  const latestSelected=board?.tasks.find(t=>taskKey(t)=== (selected?taskKey(selected):null))??(selected?.hostId&&!hosts.some(h=>h.id===selected.hostId)?{...selected,stale:true}:undefined);
   useEffect(()=>{
-    if(!selected||!latestSelected||latestSelected.stale||dirty||savingDetail.current||!props.detail)return;
+    if(!selected||!latestSelected||latestSelected.stale||!props.detail)return;
     const observed=currentDetail.current??selected;
     if(observed.revision===latestSelected.revision&&observed.version===latestSelected.version&&observed.bucket===latestSelected.bucket&&observed.summary===latestSelected.summary&&observed.title===latestSelected.title&&observed.taskTitle===latestSelected.taskTitle)return;
     let active=true;const request=++detailRequest.current;
     void props.detail(selected.id,selected.hostId).then(next=>{if(active&&request===detailRequest.current){currentDetail.current=next;setSelected(next);}}).catch(e=>{if(active)setDetailError(String(e));});
     return()=>{active=false;};
-  },[latestSelected?.revision,latestSelected?.version,latestSelected?.bucket,latestSelected?.summary,latestSelected?.title,latestSelected?.taskTitle,latestSelected?.stale,selected?.id,selected?.hostId,selected?.revision,selected?.version,dirty]);
-  const index=selected?tasks.findIndex(t=>taskKey(t)===taskKey(selected)):-1;
-  const nextTask=tasks.slice(index+1).find(t=>!t.stale);
+  },[latestSelected?.revision,latestSelected?.version,latestSelected?.bucket,latestSelected?.summary,latestSelected?.title,latestSelected?.taskTitle,latestSelected?.stale,selected?.id,selected?.hostId,selected?.revision,selected?.version]);
+  const index=selected?order.findIndex(t=>taskKey(t)===taskKey(selected)):-1;
+  const nextTask=order.slice(index+1).find(t=>!t.stale),previousTask=index>0?order.slice(0,index).findLast(t=>!t.stale):undefined;
   // Wide screens always show a detail: open the first readable task once per list head, never retry a failed key.
   const tried=useRef(''),autoSelected=useRef(false);
-  const [statusOpen,setStatusOpen]=useState(false);
-  const head=tasks.find(t=>!t.stale);
-  useEffect(()=>{if(!wide||layout!=='list'||selected||opening||!head||tried.current===taskKey(head))return;tried.current=taskKey(head);void select(head,true);},[wide,layout,selected,opening,head&&taskKey(head)]);
+  const head=order.find(t=>!t.stale);
+  /** 放下当前详情，连同还没返回的读取。 */
+  const drop=()=>{++openRequest.current;++detailRequest.current;autoSelected.current=false;tried.current='';setOpening(false);setSelected(null);};
+  useEffect(()=>{if(!wide||dashboard||selected||opening||!head||tried.current===taskKey(head))return;tried.current=taskKey(head);void select(head,true);},[wide,tab,selected,opening,head&&taskKey(head)]);
   // 窄屏不应先闪出宽屏自动选中的任务，也不能让指挥舱背后的旧详情盖住下次跳转。
-  useEffect(()=>{
-    if(wide||dirty||(!autoSelected.current&&layout!=='home'))return;
-    ++openRequest.current;
-    ++detailRequest.current;
-    autoSelected.current=false;
-    tried.current='';
-    setOpening(false);
-    setSelected(null);
-  },[wide,layout,dirty]);
-  const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} onNext={nextTask?()=>void select(nextTask):undefined} position={index>=0?`${index+1} / ${tasks.length}`:''} arrangement={<ArrangementControls task={latestSelected??selected} work={work} p={p} now={now}/>} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onSave={saveDetail} onDirty={setDirty} onClose={wide?undefined:()=>setSelected(null)} openAgent={openAgent} openLink={openLink}/>:null;
-  if(selected&&!wide&&(dirty||layout!=='home'&&!autoSelected.current))return <ScrollView style={{flex:1,backgroundColor:p.bg}} contentContainerStyle={{padding:12}} keyboardShouldPersistTaps="handled">{detailPane}</ScrollView>;
-  // 侧栏只需要各状态的数量，不为「全部状态」额外排序整份列表。
-  const counts=new Map<Bucket,number>();
-  for(const task of all)counts.set(task.bucket,(counts.get(task.bucket)??0)+1);
-  const total=all.length-(work.filter.mode==='everything'?0:(counts.get('accepted')??0));
-  const nav=(bucket:Bucket|'all')=><BucketButton key={bucket} bucket={bucket} p={p} wide={wide}
-    active={filter===bucket} number={bucket==='all'?total:counts.get(bucket)??0} onShow={showBucket}/>;
-  const modeItem=([mode,text]:readonly [ViewFilter['mode'],string])=>{const active=work.filter.mode===mode,onPress=()=>{updateFilter({mode,bucket:'all'});setLayout('list');};
-    return wide?<Pressable key={mode} accessibilityRole="button" accessibilityLabel={text} accessibilityState={{selected:active}} onPress={onPress} style={({pressed})=>({paddingHorizontal:10,paddingVertical:8,borderRadius:8,backgroundColor:active?p.tint:pressed?p.bg:'transparent'})}><Text style={{color:active?p.accent:p.ink,fontSize:13,fontWeight:active?'700':'500'}}>{text}</Text></Pressable>:<Chip key={mode} text={text} p={p} active={active} onPress={onPress}/>;};
-  const dashboard=layout==='home';
-  const modes=viewModes.filter(([mode])=>mode!=='needs'||work.filter.mode==='needs');
-  const sectionLabel=(text:string)=><Text style={{fontSize:11,color:p.muted,fontWeight:'600',paddingHorizontal:10,paddingTop:14,paddingBottom:4}}>{text}</Text>;
-  const sync=props.syncState??(props.preview?'live':'connecting');
-  const signals={ok:tone('accepted',p).color,warn:tone('decision',p).color,bad:tone('blocked',p).color};
-  const layouts=[['home','首页'],['list','列表']] as const;
-  const projectName=(path:string)=>path.split('/').filter(Boolean).at(-1)||path;
-  const notices=[...(board?.warning?[{text:board.warning,tone:tone('decision',p).color}]:[]),...hostOptions.filter(h=>h.status!=='online').map(host=>({text:`${host.label}：${host.error||'正在读取此主机'}${host.updatedAt?` · 最后成功同步 ${new Date(host.updatedAt).toLocaleTimeString()}，列表中为旧数据`:''}`,tone:tone(['loading','cached'].includes(host.status)?'unknown':'blocked',p).color})),...(board?.tasks.some(t=>t.workspaceMetadataMissing)?[{text:'部分工作区信息未读取成功，项目与标签筛选可能不完整；恢复读取后自动补齐。',tone:p.muted}]:[])];
-  const custom=JSON.stringify({...work.filter,query:''})!==JSON.stringify(defaultFilter());
-  const scopeParts=[work.filter.project&&`项目：${projectName(work.filter.project)}`,work.filter.label&&`标签：${work.filter.label}`,work.filter.sort!=='priority'&&(work.filter.sort==='recent'?'最近更新优先':'最早更新优先'),work.filter.group!=='none'&&(work.filter.group==='project'?'按项目分组':'按状态分组')].filter(Boolean),scopeNote=scopeParts.join(' · '),activeConditions=scopeParts.length;
-  const card=(t:Task,index:number)=>{const c=tone(t.bucket,p),a=work.prefs.arrangements[taskKey(t)],active=!!selected&&taskKey(selected)===taskKey(t),pick=['decision','action','blocked'].includes(t.bucket)?t.card?.find(line=>/推荐/.test(line)):undefined;
-    return <View key={taskKey(t)} style={{gap:8}}>{work.filter.group!=='none'&&(index===0||groupOf(t,work.filter)!==groupOf(tasks[index-1],work.filter))&&<Text style={{color:p.muted,fontSize:12,fontWeight:'700',paddingTop:index?10:0,paddingHorizontal:2}}>{work.filter.group==='status'?labels[t.bucket]:projectName(groupOf(t,work.filter))}</Text>}
-     <Pressable accessibilityRole="button" accessibilityLabel={`查看任务：${t.title}`} accessibilityState={{selected:active}} onPress={()=>void select(t)} style={({pressed})=>({backgroundColor:active?p.tint:pressed?p.bg:p.panel,borderWidth:1,borderColor:active?p.accent:p.line,borderLeftWidth:3,borderLeftColor:c.color,borderRadius:10,overflow:'hidden',paddingVertical:10,paddingHorizontal:13,gap:5,opacity:t.stale?.75:1})}>
-      <ChangeFlash signal={`${t.bucket}:${t.revision}:${t.version}`} color={c.color}/>
-      <View style={{flexDirection:'row',alignItems:'center',gap:8}}><StatusMotion bucket={t.bucket} color={c.color}/><Text style={{color:c.color,fontWeight:'700',fontSize:12}}>{labels[t.bucket]}</Text>{t.stale&&<Text style={{fontSize:11,color:tone('blocked',p).color,fontWeight:'700'}}>旧数据</Text>}{!!a?.focus&&<Text style={{fontSize:11,color:p.accent,fontWeight:'700'}}>★ 专注</Text>}{deferred(t,a,now)&&<Text style={{fontSize:11,color:p.muted,fontWeight:'600'}}>◷ 稍后</Text>}<Text style={{color:p.muted,fontSize:11,marginLeft:'auto'}}>{age(t.updatedAt,now)}</Text></View>
-      <Text numberOfLines={2} style={{color:p.ink,fontSize:14,fontWeight:'600',lineHeight:21}}>{plain(headline(t))}</Text>
-      {!!pick&&<Text numberOfLines={1} style={{color:p.ink,fontSize:12,lineHeight:18}}><Text style={{color:p.accent,fontWeight:'700'}}>★ </Text>{plain(pick)}</Text>}
-      <Text numberOfLines={1} style={{color:p.muted,fontSize:11,lineHeight:17}}>{[headline(t)!==t.title?t.title:'',t.hostLabel,projectName(t.project||t.workspace)].filter(Boolean).join(' · ')}</Text>
-      {t.bucket==='running'&&<ActivityTrack color={c.color} background={c.bg}/>}
-     </Pressable></View>;};
-  return <View style={{flex:1,backgroundColor:p.bg,flexDirection:'row'}}>
-    {wide&&<ScrollView style={{width:208,flexGrow:0,backgroundColor:p.panel,borderRightWidth:1,borderRightColor:p.line}} contentContainerStyle={{padding:12,gap:2}}>
-      {sectionLabel('视图')}{modes.map(modeItem)}
-      {!!work.prefs.views.length&&<View style={{gap:6,paddingTop:8,paddingHorizontal:4,alignItems:'flex-start'}}><SavedViews work={work} p={p}/></View>}
-      {sectionLabel('状态')}{nav('all')}{buckets.map(nav)}
-    </ScrollView>}
-    <ScrollView style={{flex:1,minWidth:0}} contentContainerStyle={{padding:wide?24:14,gap:14,width:'100%',maxWidth:wide?(dashboard?1280:760):undefined,alignSelf:'center'}} keyboardShouldPersistTaps="handled">
-      {/* Row 1: where you are (view tabs) and whether the data is current (sync + refresh). */}
-      <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
-        <ViewTabs items={layouts} value={layout} onChange={setLayout} p={p}/>
-        <SyncControl hosts={hostOptions} sync={sync} loading={loading} preview={props.preview} fetchedAt={board?.fetchedAt} notices={notices} open={statusOpen} onToggle={()=>setStatusOpen(v=>!v)} onRefresh={refresh} p={p} s={signals}/>
+  useEffect(()=>{if(!wide&&(autoSelected.current||dashboard))drop();},[wide,tab]);
+  const show=(next:Tab)=>{
+    if(next===tab)return;
+    // 换分页就从头看起：列表回到顶部，宽屏打开第一个会话；没发出的回复草稿另外存着，不会丢。
+    setTab(next);setDetailError('');drop();main.current?.scrollTo({y:0,animated:false});
+  };
+  /** 从指挥舱或别的页面打开一个会话：切到它所在的分页再打开。 */
+  const reveal=(t:Task)=>{setTab(kind(t));void select(t);};
+  const wanted=props.focus,target=wanted?.key?tasks.find(t=>taskKey(t)===wanted.key):undefined,shown=useRef(0);
+  useEffect(()=>{if(!wanted||wanted.key&&!target||shown.current===wanted.at)return;shown.current=wanted.at;setScope(everything);if(target)reveal(target);else{setTab(wanted.tab??'needs');drop();}},[wanted?.at,!!target]);
+  // 详情可能要等远程设备返回，所以等选中项真正变化后再把那一行滚进视野。
+  const stepping=useRef(false),selectedKey=selected?taskKey(selected):null;
+  useEffect(()=>{if(!stepping.current)return;stepping.current=false;revealActiveRow(root.current);},[selectedKey]);
+  const covered=!!selected&&!wide&&!dashboard&&!autoSelected.current;
+  const step=(task:Task|undefined)=>{if(!task)return;stepping.current=wide;void select(task);};
+  const walking=!dashboard&&(wide||covered);
+
+  const counts:Record<Kind,number>={needs:0,release:0,running:0,other:0};
+  for(const t of scoped)counts[kind(t)]++;
+  const tabs=[...kinds.map(key=>({key:key as Tab,text:kindLabels[key],count:counts[key]})),{key:'all' as Tab,text:'全部',count:scoped.length},{key:'home' as Tab,text:'指挥舱'}];
+  useHotkeys(root,{
+    j:walking?()=>step(nextTask):undefined,k:walking?()=>step(previousTask):undefined,
+    o:selected&&!dashboard&&!latestSelected?.stale&&(wide||covered)?()=>openAgent(selected.id,selected.hostId):undefined,
+    '/':covered?undefined:()=>search.current?.focus(),...Object.fromEntries(tabs.map((t,i)=>[i+1,()=>show(t.key)])),
+    Escape:filtersOpen&&!covered?()=>setFiltersOpen(false):covered?()=>setSelected(null):undefined,
+  });
+
+  const down=hosts.filter(h=>['offline','error','connecting'].includes(h.status)),settling=loading||hosts.some(h=>h.status==='cached');
+  const uncounted=hosts.filter(h=>h.status==='offline'||h.status==='error').map(h=>h.label).join('、');
+  const status=<PageStatus p={p} narrow={narrow} docked={web&&!props.preview} busy={settling} at={board?.fetchedAt} onRefresh={refresh} disabled={loading} keys={keys}
+    word={props.preview?'演示预览':props.syncState==='paused'?'同步已暂停':down.length?hosts.length>1?`${hosts.length-down.length}/${hosts.length} 台在线`:hostWords[down[0].status]:undefined}
+    sources={hosts.map(h=>({key:h.id,label:h.label,level:hostLevel(h),word:hostWords[h.status],note:[
+      h.status==='online'?'':h.error,
+      h.status==='offline'||h.status==='error'?`${h.updatedAt?`最后同步 ${new Date(h.updatedAt).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'})}，列表里是旧数据。`:''}它的会话不计入「在等你」。`:'',
+      h.status==='online'&&props.missingCards?.includes(h.id)?'没装新版插件，只能按回复末尾的状态行判断。':'',
+    ].filter(Boolean).join(' ')||undefined}))}
+    notes={[board?.warning,multiHost&&hosts.some(h=>h.id===props.localHost)&&`没写设备名的会话都在 ${hosts.find(h=>h.id===props.localHost)!.label} 上。`,tasks.some(t=>t.workspaceMetadataMissing)&&'部分工作区信息没有读到，项目和标签筛选可能不完整。',`每台设备读取最近 60 个未归档会话${board?.truncated?'，还有会话没有加载':''}。`,dashboard&&'Token 合计 = 新输入 + 缓存写入 + 缓存读取 + 输出，推理算在输出里。流速按已结束的调用计算，不是网络逐字流量。来自各设备的本地 Agent 日志，不含提示词和回复。','交接卡由 Agent 自己写：实心勾附了证据，虚线圈只是自述，需要你核查。']}/>;
+  const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} wide={wide} host={multiHost} onPrevious={previousTask?()=>step(previousTask):undefined} onNext={nextTask?()=>step(nextTask):undefined} position={index>=0?`${index+1} / ${order.length}`:''} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onRelease={props.release?task=>release([task]):undefined} onClose={()=>setSelected(null)} openAgent={()=>openAgent(selected.id,selected.hostId)} openLink={openLink}/>:null;
+  async function release(list:Task[]){await props.release?.(list);setSent(prev=>new Map([...prev,...list.map(t=>[taskKey(t),t.revision] as const)]));}
+  if(covered)return <View ref={root} nativeID="wb-board" onLayout={onMeasure} style={{flex:1,backgroundColor:p.bg}}><Sheet p={p} scope="wb-board"/>{web&&!props.preview&&status}{detailPane}</View>;
+
+  // 每个选项后面的数量都按当前分页统计，点了就能看到这么多条。
+  const tally=(field:'project'|'label'|'host',of:(t:Task)=>string[])=>{
+    const pool=filtersOpen?scopeTasks(tasks,{...scope,[field]:everything[field]}):[],found=new Map<string,number>();
+    for(const t of pool)if(tab==='all'||dashboard||kind(t)===tab)for(const key of of(t))found.set(key,(found.get(key)??0)+1);
+    return found;
+  };
+  const options=(name:string,found:Map<string,number>,value:string)=>[{key:'',text:'全部'},...[...new Set([...found.keys(),...(value?[value]:[])])].map(key=>({key,n:found.get(key)??0,text:name==='项目'?baseName(key):key})).sort((a,b)=>b.n-a.n||a.text.localeCompare(b.text)).map(o=>({key:o.key,text:filtersOpen?`${o.text} ${o.n}`:o.text,label:`${name}：${o.text}`}))];
+  const perHost=tally('host',t=>t.hostId?[t.hostId]:[]);
+  const filters:Filter[]=[
+    {key:'project',label:'项目',options:options('项目',tally('project',t=>[projectOf(t)]),scope.project),value:scope.project,none:'',onChange:project=>patch({project})},
+    ...(scope.label||tasks.some(t=>t.workspaceLabels?.length)?[{key:'label',label:'标签',options:options('标签',tally('label',t=>t.workspaceLabels??[]),scope.label),value:scope.label,none:'',onChange:(label:string)=>patch({label})}]:[]),
+    ...(multiHost?[{key:'host',label:'设备',options:[{key:'all',text:'全部'},...hosts.map(h=>({key:h.id,text:`${h.label}${filtersOpen?` ${perHost.get(h.id)??0}`:''}`,label:`${h.label} · ${hostWords[h.status]}`}))],value:scope.host,none:'all',onChange:(host:string)=>patch({host})}]:[]),
+    ...(tab==='needs'||dashboard?[]:[{key:'sort',label:'排序',options:[{key:'recent',text:'最近更新'},{key:'oldest',text:'最久没动'},{key:'project',text:'按项目'}],value:scope.sort,none:'recent',onChange:(sort:string)=>patch({sort:sort as Scope['sort']})}]),
+  ];
+  const reset=()=>setScope(everything),filtered=!!scope.query||filters.some(f=>f.key!=='sort'&&f.value!==f.none);
+  const list=<>
+    {tab==='release'&&!!props.release&&<ReleaseBar tasks={order.filter(t=>!t.stale&&!wrapping(t))} p={p} onRelease={async list=>{await release(list);if(selected&&list.some(t=>taskKey(t)===taskKey(selected)))drop();}}/>}
+    <SessionList groups={groups} selected={selectedKey} wrapping={wrapping} checking={checking} away={t=>multiHost&&!!t.hostId&&t.hostId!==props.localHost} state={tab==='all'||tab==='other'} p={p} now={now} onOpen={t=>void select(t)}/>
+    {!order.length&&<Empty p={p} title={settling&&!filtered?'正在核对会话…':filtered?'没有匹配的会话':tab==='needs'?'没有在等你的事':'这里暂时没有会话'}
+      note={settling&&!filtered?undefined:tab==='needs'&&uncounted?`${uncounted} 没有同步，它的会话没有计入。`:filtered&&scoped.length?'别的分页里有匹配的会话。':undefined}>
+      <View style={{flexDirection:'row',gap:8,paddingTop:8}}>
+        {filtered&&!!scoped.length&&<Button label={`查看全部 ${scoped.length} 个`} onPress={()=>show('all')} p={p} small/>}
+        {filtered&&<Button label="清除筛选" onPress={reset} p={p} kind="ghost" small/>}
+        {!filtered&&!settling&&tab==='needs'&&!!counts.release&&<Button label={`查看已交付 ${counts.release} 个`} onPress={()=>show('release')} p={p} small/>}
       </View>
-      {dashboard&&<Text accessibilityRole="header" style={{position:'absolute',width:1,height:1,overflow:'hidden',opacity:0}}>首页</Text>}
-      {props.preview&&<Text style={{color:p.muted,fontSize:11}}>交互预览 · 演示数据，与真实会话及验收记录隔离</Text>}
+    </Empty>}
+    {tab==='needs'&&!!order.length&&!!uncounted&&<Text style={{color:p.muted,...type.meta,paddingHorizontal:16,paddingVertical:12}}>{uncounted} 没有同步，它的会话没有计入。</Text>}
+  </>;
+  const beside=wide&&!dashboard&&(!!order.length||!!detailPane);
+  return <View ref={root} nativeID="wb-board" onLayout={onMeasure} style={{flex:1,backgroundColor:p.bg}}><Sheet p={p} scope="wb-board"/>
+    {web&&!props.preview&&status}
+    <View style={{zIndex:10}}><Toolbar p={p} narrow={stacked} tabs={<Segmented items={tabs} value={tab} onChange={show} p={p}/>}>
+      <SearchBox input={search} label="搜索会话" placeholder="搜索会话或项目" value={scope.query} onChange={query=>patch({query})} p={p} narrow={stacked}/>
+      <FilterButton filters={filters} open={filtersOpen} onPress={()=>setFiltersOpen(v=>!v)} p={p}/>
+      {(props.preview||!web)&&status}
+    </Toolbar></View>
+    <Filters filters={filters} open={filtersOpen} onReset={reset} p={p}/>
+    {props.preview&&<Text style={{color:p.muted,...type.meta,paddingHorizontal:16,paddingVertical:6,borderBottomWidth:1,borderBottomColor:p.line}}>交互预览 · 演示数据，与真实会话及验收记录隔离</Text>}
+    {(!!error||!!detailError)&&<View style={{gap:8,paddingHorizontal:16,paddingVertical:9,borderBottomWidth:1,borderBottomColor:p.line}}>
       {!!error&&<Notice kind="blocked" p={p} alert>同步失败：{error}。{board?'下方保留上次数据，请刷新后再操作。':'请重试。'}</Notice>}
       {!!detailError&&<Notice kind="blocked" p={p} alert>详情读取失败：{detailError}</Notice>}
-      {statusOpen&&<SyncPanel hosts={hostOptions} sync={sync} notices={notices} onRefresh={refresh} loading={loading} p={p} s={signals}/>}
-      {/* Row 2: the scope every view shares — devices, search and combined filters. */}
-      <View style={{flexDirection:'row',alignItems:'center',gap:10,flexWrap:'wrap'}}>
-        {(hostOptions.length>1||hostOptions.some(h=>h.status!=='online'))&&<HostFilter hosts={hostOptions} value={hostFilter} onChange={setHostFilter} p={p} s={signals}/>}
-        <SearchFilter query={query} onQuery={setQuery} filtersOpen={filtersOpen} onToggleFilters={()=>setFiltersOpen(v=>!v)} active={activeConditions} canReset={!filtersOpen&&(custom||!!query)} onReset={()=>work.setFilter(defaultFilter())} p={p}/>
-      </View>
-      {!wide&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{modes.map(modeItem)}<SavedViews work={work} p={p}/></ScrollView>}
-      {!wide&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:7}}>{nav('all')}{buckets.map(nav)}</ScrollView>}
-      {!filtersOpen&&!!scopeNote&&<Text style={{color:p.muted,fontSize:12}}>当前范围：{scopeNote}</Text>}
-      {filtersOpen&&<FilterPanel work={work} board={board} p={p}/>}
-      <ViewNotices work={work} p={p}/>
-      {opening&&<Text style={{color:p.muted,fontSize:12}}>正在读取任务详情…</Text>}
-      {dashboard?<FusionHome liveTokens={props.liveTokens} tasks={all} hosts={hostOptions} p={p} now={now} onOpen={t=>{setLayout('list');void select(t);}} onShow={scope=>{work.setFilter(f=>({...f,bucket:scope.bucket??'all',...(scope.needs?{mode:'needs' as const}:{}),...(scope.host?{host:scope.host}:{}),...(scope.project?{project:scope.project}:{})}));setLayout('list');}}/>:<View style={{gap:8}}>
-        <View style={{flexDirection:'row',alignItems:'baseline',gap:8}}><Text accessibilityRole="header" style={{color:p.ink,fontSize:20,fontWeight:'700'}}>{viewTitle}{filter==='all'?'':` · ${labels[filter]}`}</Text><Text style={{color:p.muted,fontSize:13,fontVariant:['tabular-nums']}}>{tasks.length}</Text></View>
-        {!tasks.length&&<View style={{paddingVertical:40,paddingHorizontal:20,gap:8,alignItems:'center',borderWidth:1,borderColor:p.line,borderStyle:'dashed',borderRadius:10}}><Text style={{color:p.ink,fontSize:15,fontWeight:'600'}}>{loading?'正在读取会话…':query?'没有匹配的任务':'这里暂时没有任务'}</Text><Text style={{color:p.muted,fontSize:12}}>{query||custom?'调整搜索或重置筛选，查看其他工作。':'有新的会话进展时会自动出现在这里。'}</Text></View>}
-        {tasks.map(card)}
-      </View>}
-      <Text style={{color:p.muted,fontSize:11,lineHeight:18}}>会话停下不等于任务完成。完成自述进入待验收，确认结果需核查证据。{'\n'}个人工作台 0.7.0 · 每主机最近 60 个未归档会话{board?.truncated?'（还有会话未加载）':''} · 状态变化自动更新 · 验收记录保存在本机</Text>
-    </ScrollView>
-    {wide&&!dashboard&&<ScrollView style={{flex:1.25,minWidth:0,borderLeftWidth:1,borderLeftColor:p.line}} contentContainerStyle={{padding:24,gap:14,width:'100%',maxWidth:860,alignSelf:'center'}} keyboardShouldPersistTaps="handled">
-      {detailPane??<Text style={{color:p.muted,fontSize:13,lineHeight:20,paddingTop:40,textAlign:'center'}}>{opening?'正在读取任务详情…':tasks.length?'从左侧选择一项查看上下文。':'当前范围没有任务。'}</Text>}
-    </ScrollView>}
+    </View>}
+    <View style={{flex:1,minHeight:0,flexDirection:'row'}}>
+      <ScrollView ref={main} testID="workbench-main" style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
+        {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} localHost={props.localHost} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
+          onShow={({kind,...to})=>{patch(to);show(kind??'all');}}/>:list}
+      </ScrollView>
+      {beside&&<View style={{flex:1.3,minWidth:0,borderLeftWidth:1,borderLeftColor:p.line}}>{detailPane??<View style={{flex:1,alignItems:'center',justifyContent:'center',padding:24}}><Text style={{color:p.muted,...type.body,textAlign:'center'}}>{opening?'正在读取会话…':'从左侧选择一个会话。'}</Text></View>}</View>}
+    </View>
   </View>;
 }

@@ -1,7 +1,7 @@
 {
   "id": "personal-workbench",
   "name": "个人工作台",
-  "description": "汇总跨设备会话，按来源恢复决策上下文；支持保存视图、个人安排与核查记录。",
+  "description": "汇总跨设备会话：Agent 每轮提交交接卡，首页列出在等你的事，处理完可以放下（归档）。",
   "requirements": {
     "paseo": ">=0.18.1"
   }

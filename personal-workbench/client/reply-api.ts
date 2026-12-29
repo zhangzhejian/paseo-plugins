@@ -1,5 +1,5 @@
 import type {ReplyLedger,Receipt} from '../shared/reply-ledger';
-import type {PaseoApi} from '@getpaseo/client';
+import type {PaseoApi} from './remote-reader';
 import type {Task} from '../shared/model';
 export type PreparedReply={task:Task;anchor:string;receipt?:Receipt};
 export type ReplyResult='sent'|'uncertain';
