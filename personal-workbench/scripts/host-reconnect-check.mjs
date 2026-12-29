@@ -1,8 +1,9 @@
-import {chromium,expect} from '@playwright/test';import {writeFile} from 'node:fs/promises';
+import {chromium,expect} from '@playwright/test';import {mkdir,writeFile} from 'node:fs/promises';
 if(!process.env.WORKBENCH_CDP)throw Error('需要 browser-lease');
 const browser=await chromium.connectOverCDP(process.env.WORKBENCH_CDP),page=await browser.contexts()[0].newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+await mkdir('artifacts/host-reconnect',{recursive:true});
 try{
- await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:5187/?fleet');await expect(page.getByText('多主机集成预览 · 三台模拟主机，复用正式 Screen 与 RemoteReader')).toBeVisible();await page.getByRole('tab',{name:'列表视图',exact:true}).click();
+ await page.setViewportSize({width:1440,height:1000});await page.goto((process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5187')+'/?fleet');await expect(page.getByText('多主机集成预览 · 三台模拟主机，复用正式 Screen 与 RemoteReader')).toBeVisible();await page.getByRole('tab',{name:'列表视图',exact:true}).click();
  await page.evaluate(()=>{let n=0;window.__flap=setInterval(()=>{window.dispatchEvent(new CustomEvent('workbench:host-status',{detail:{hostId:'remote-b',status:++n%2?'connecting':'offline'}}));},100);});
  await expect(page.getByRole('button',{name:'开发服务器 · 在线',exact:true})).toBeVisible({timeout:4000});await expect(page.getByRole('button',{name:'查看任务：开发机任务',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'查看任务：本机任务',exact:true})).toBeVisible();
  await page.evaluate(()=>{clearInterval(window.__flap);window.dispatchEvent(new CustomEvent('workbench:host-status',{detail:{hostId:'remote-b',status:'connecting'}}));});

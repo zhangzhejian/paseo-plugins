@@ -1,8 +1,11 @@
+import {DailyView} from './daily';
+import {ProdView} from './prod';
+import {InboxView} from './inbox';
 import {replyReceiptReadRpc,replyReceiptClaimRpc,replyReceiptSentRpc} from '../shared/rpc';
 import {createReplyApi} from './reply-api';
 import {preferencesReadRpc,preferencesWriteRpc} from '../shared/rpc';
 import {sessionCache} from './session-cache';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {memo,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {AppState,View} from 'react-native';
 import {useHandoffs,wrapupOn} from './handoff-bridge';
 import {applyHandoffs} from '../shared/handoff-view';
@@ -11,11 +14,20 @@ import {getPaseoClient,useHosts,openExternalUrl,useRpc,useSubscription,type Plug
 import {boardRpc,detailRpc,changesRpc,remoteReadRpc,handoffReadRpc,wrapupRpc} from '../shared/rpc';
 import type {Board,Task} from '../shared/model';
 import {mergeBoards,type HostView} from '../shared/fleet';
-import {BoardView,dark,light} from './board';
+import {BoardView} from './board';
+import {PaneTabs} from './screen-tabs';
+import {usePalette} from './theme';
 import {refreshQueue} from './refresh-queue';
 import {RemoteReader,bounded} from './remote-reader';
 import type {Dispatch,SetStateAction,MutableRefObject} from 'react';
-function TaskScreen(props:PluginScreenProps){
+/** 隐藏期间不重画；从显示变为隐藏的那一次仍要渲染，页面才知道该停止读数据。 */
+const Frozen=memo(({children}:{on:boolean;children:ReactNode})=><>{children}</>,(prev,next)=>!prev.on&&!next.on);
+/** 第一次打开才挂载，之后切走只是隐藏：搜索、筛选、选中项和滚动位置回来时都还在。 */
+function Kept({on,children}:{on:boolean;children:ReactNode}){
+ const opened=useRef(on);if(on)opened.current=true;
+ return opened.current?<View style={{flex:1,display:on?'flex':'none'}}><Frozen on={on}>{children}</Frozen></View>:null;
+}
+function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;daily:boolean}){
  const get=useRpc(boardRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),readHandoffs=useRpc(handoffReadRpc),wrapupLocal=useRpc(wrapupRpc);
  const readPreferences=useRpc(preferencesReadRpc),writePreferences=useRpc(preferencesWriteRpc);
  const preferences=useMemo(()=>({read:()=>readPreferences({}),write:writePreferences}),[readPreferences,writePreferences]);
@@ -44,10 +56,10 @@ function TaskScreen(props:PluginScreenProps){
  function requireHost(id:string){const host=hostsRef.current.find(h=>h.serverId===id);if(!host||host.status!=='online')throw new Error('来源主机已离线，恢复连接后再操作');return host;}
  const replyApi=createReplyApi(id=>{requireHost(id);return getPaseoClient(id);},async task=>{const hostId=task.hostId??props.host.id,host=requireHost(hostId);const next=hostId===props.host.id?await detail({id:task.id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);return withCard({...next,hostId,hostLabel:host.label,stale:false});},()=>requests.current.forEach(request=>request()),{read:receiptRead,claim:(identity,text)=>receiptClaim({...identity,text}),sent:async(identity,messageId)=>{await receiptSent({...identity,messageId});}});
  // Live token flow for the command center; polling starts when it mounts and stops when it unmounts.
- const liveTokens=useMemo(()=>{const local={id:props.host.id,label:props.host.label};return function useLiveTokens(){return useTokens(local,'7d',30,true).devices;};},[props.host.id,props.host.label]);
- const palette=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
+ const liveTokens=useMemo(()=>{const local={id:props.host.id,label:props.host.label};return function useLiveTokens(){return useTokens(local,'7d',30,true,{snapshots:false}).devices;};},[props.host.id,props.host.label]);
+ const palette=usePalette(props.theme);
  const syncState=!foreground?'paused':activeViews.some(h=>h.status==='error'||h.status==='offline')?'fallback':activeViews.some(h=>h.status==='loading'||h.status==='connecting')?'connecting':activeViews.every(h=>h.sync==='live')?'live':'fallback';
- return <>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<BoardView liveTokens={liveTokens} replyApi={replyApi} preferences={preferences} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
+ return <>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<Kept on={props.daily}><DailyView p={palette} visible={foreground&&props.daily}/></Kept><Kept on={props.prod}><ProdView p={palette} tasks={board.tasks} reply={replyApi} visible={foreground&&props.prod} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><Kept on={props.unified}><InboxView p={palette} tasks={board.tasks} reply={replyApi} visible={foreground&&props.unified} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView liveTokens={liveTokens} replyApi={replyApi} preferences={preferences} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
   refresh={()=>requests.current.forEach(request=>request())}
   detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return withCard({...task,hostId,hostLabel:host.label,stale:false});}}
   missingCards={handoffs.missing}
@@ -59,12 +71,13 @@ function TaskScreen(props:PluginScreenProps){
    if(failed.length)throw Error(failed.join('；'));
   }}
   openAgent={(id,hostId=props.host.id)=>{try{requireHost(hostId);props.navigation?.openAgent({agentId:id,serverId:hostId});}catch(e){setError(e instanceof Error?e.message:String(e));}}}
-  openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></>;
+  openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></View></>;
 }
 
 export function Screen(props:PluginScreenProps){
- const p=parseInt(props.theme.colors.surface0.replace('#','').slice(0,2),16)<128?dark:light;
- return <View style={{flex:1,backgroundColor:p.bg}}><TaskScreen key={props.host.id} {...props}/></View>;
+ const [pane,setPane]=useState(0);
+ const p=usePalette(props.theme);
+ return <View style={{flex:1,backgroundColor:p.bg}}><PaneTabs value={pane} onChange={setPane} p={p}/><TaskScreen unified={pane===1} prod={pane===2} daily={pane===3} key={props.host.id} {...props}/></View>;
 }
 
 type Host={serverId:string;label:string;status:string};

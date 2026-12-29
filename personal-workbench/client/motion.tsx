@@ -1,44 +1,48 @@
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
-import {AccessibilityInfo,Animated,AppState,Easing,Platform,StyleSheet,Text,View,type ViewStyle} from 'react-native';
+import {AccessibilityInfo,Animated,AppState,Easing,StyleSheet,View,type ViewStyle} from 'react-native';
 import type {Bucket} from '../shared/model';
+import {Glyph,SPINNER_FRAMES,SpinnerStrip} from './icons';
+import {web,type Palette} from './theme';
 
 // Shared foreground/accessibility subscriptions; loops do not install listeners per task.
 const MotionContext=createContext(false);
-const web=Platform.OS==='web';
 /** True when loops may run: foreground, sync not paused, and the user has not asked for reduced motion. */
 export const useMotionEnabled=()=>useContext(MotionContext);
+/** 网页端能立刻读到系统设置，首帧就用真实值；手机端只能异步问，先按减少动态效果处理。 */
+const reducedNow=()=>web&&typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)').matches:true;
 export function MotionProvider({children,enabled=true}:{children:ReactNode;enabled?:boolean}){
-  const [reduced,setReduced]=useState(true),[foreground,setForeground]=useState(AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+  const [reduced,setReduced]=useState(reducedNow),[foreground,setForeground]=useState(AppState.currentState!=='background'&&AppState.currentState!=='inactive');
   useEffect(()=>{let alive=true;void AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(alive)setReduced(value);}).catch(()=>{});const reduce=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced);const app=AppState.addEventListener('change',value=>setForeground(value==='active'));return()=>{alive=false;reduce.remove();app.remove();};},[]);
   return <MotionContext.Provider value={enabled&&foreground&&!reduced}>{children}</MotionContext.Provider>;
 }
 const css=(web?StyleSheet.create({
-  spin:{animationKeyframes:[{'0%':{transform:'rotate(0deg)'},'100%':{transform:'rotate(360deg)'}}],animationDuration:'1.1s',animationIterationCount:'infinite',animationTimingFunction:'linear'},
-  ripple:{animationKeyframes:[{'0%':{transform:'scale(.65)',opacity:.55},'85%':{transform:'scale(2.2)',opacity:0},'100%':{transform:'scale(2.2)',opacity:0}}],animationDuration:'1.9s',animationIterationCount:'infinite',animationTimingFunction:'ease-out'},
-  breathe:{animationKeyframes:[{'0%':{opacity:1},'50%':{opacity:.35},'100%':{opacity:1}}],animationDuration:'2s',animationIterationCount:'infinite',animationTimingFunction:'ease-in-out'},
+  spin:{animationKeyframes:[{'0%':{transform:'translateX(0)'},'100%':{transform:'translateX(-100%)'}}],animationDuration:'1.1s',animationIterationCount:'infinite',animationTimingFunction:`steps(${SPINNER_FRAMES}, end)`},
+  ripple:{animationKeyframes:[{'0%':{transform:'scale(.8)',opacity:.45},'85%':{transform:'scale(1.9)',opacity:0},'100%':{transform:'scale(1.9)',opacity:0}}],animationDuration:'1.9s',animationIterationCount:'infinite',animationTimingFunction:'ease-out'},
   sweep:{animationKeyframes:[{'0%':{transform:'translateX(-110%)'},'100%':{transform:'translateX(390%)'}}],animationDuration:'1.8s',animationIterationCount:'infinite',animationTimingFunction:'ease-in-out'},
   flash:{animationKeyframes:[{'0%':{opacity:.2},'100%':{opacity:0}}],animationDuration:'1.3s',animationFillMode:'forwards',animationTimingFunction:'ease-out'},
   pop:{animationKeyframes:[{'0%':{transform:'scale(1.22)'},'55%':{transform:'scale(.97)'},'100%':{transform:'scale(1)'}}],animationDuration:'.4s',animationTimingFunction:'ease-out'},
-} as never):{}) as Record<'spin'|'ripple'|'breathe'|'sweep'|'flash'|'pop',ViewStyle>;
+} as never):{}) as Record<'spin'|'ripple'|'sweep'|'flash'|'pop',ViewStyle>;
 function useCycle(duration:number,active:boolean){
   const value=useRef(new Animated.Value(0)).current;
   useEffect(()=>{if(web||!active){value.setValue(0);return;}const animation=Animated.loop(Animated.timing(value,{toValue:1,duration,easing:Easing.linear,useNativeDriver:true,isInteraction:false}));animation.start();return()=>animation.stop();},[active,duration,value]);
   return value;
 }
-export function StatusMotion({bucket,color,size=16}:{bucket:Bucket;color:string;size?:number}){
-  const active=useContext(MotionContext),running=bucket==='running',waiting=bucket==='decision'||bucket==='action',blocked=bucket==='blocked';
-  const progress=useCycle(running?1100:waiting?1900:2000,active&&(running||waiting||blocked));
-  const spin:ViewStyle={width:size-2,height:size-2,borderRadius:size,borderWidth:2,borderColor:color,borderTopColor:'transparent'};
-  const icon=running?'▶':waiting?'!':blocked?'×':bucket==='accepted'?'✓':bucket==='review'?'◈':'?';
-  return <View testID={`motion-${bucket}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:size,height:size,alignItems:'center',justifyContent:'center'}}>
-    {waiting&&active&&(web?<View testID="attention-ripple" style={[{position:'absolute',width:size-3,height:size-3,borderRadius:size,backgroundColor:color},css.ripple]}/>:<Animated.View style={{position:'absolute',width:size-3,height:size-3,borderRadius:size,backgroundColor:color,opacity:progress.interpolate({inputRange:[0,1],outputRange:[.5,0]}),transform:[{scale:progress.interpolate({inputRange:[0,1],outputRange:[.65,2.2]})}]}}/>)}
-    {running?(web?<View testID="running-spinner" style={[spin,active?css.spin:null]}/>:<Animated.View style={[spin,{transform:[{rotate:progress.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']})}]}]}/>):web?<View style={blocked&&active?css.breathe:undefined}><Text style={{fontWeight:'800',fontSize:size-2,color}}>{icon}</Text></View>:<Animated.View style={{opacity:blocked&&active?progress.interpolate({inputRange:[0,.5,1],outputRange:[1,.35,1]}):1}}><Text style={{fontWeight:'800',fontSize:size-2,color}}>{icon}</Text></Animated.View>}
+/** 状态标记。运行中是命令行转圈；`attention` 只给侧栏计数用，待你处理时带一圈扩散，列表行内保持安静。 */
+export function StatusMotion({bucket,color,p,size=14,attention=false}:{bucket:Bucket;color:string;p:Palette;size?:number;attention?:boolean}){
+  const active=useContext(MotionContext),running=bucket==='running',ripple=attention&&active&&(bucket==='decision'||bucket==='action');
+  const progress=useCycle(running?1100:1900,active&&(running||ripple));
+  const halo:ViewStyle={position:'absolute',width:size,height:size,borderRadius:size,backgroundColor:color};
+  return <View testID={`motion-${bucket}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:size,height:size,flexShrink:0,overflow:running?'hidden':'visible'}}>
+    {ripple&&(web?<View testID="attention-ripple" style={[halo,css.ripple]}/>:<Animated.View style={[halo,{opacity:progress.interpolate({inputRange:[0,1],outputRange:[.45,0]}),transform:[{scale:progress.interpolate({inputRange:[0,1],outputRange:[.8,1.9]})}]}]}/>)}
+    {!running?<Glyph mark={bucket} color={color} cut={p.bg} size={size}/>:web?<View testID="running-spinner" style={[{width:size*SPINNER_FRAMES,height:size},active?css.spin:null]}><SpinnerStrip color={color} size={size}/></View>
+      :<Animated.View style={{width:size,height:size,borderRadius:size,borderWidth:2,borderColor:color,borderTopColor:'transparent',transform:[{rotate:progress.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']})}]}}/>}
   </View>;
 }
+/** 运行中的行用底边扫光代替分隔线。 */
 export function ActivityTrack({color,background}:{color:string;background:string}){
   const active=useContext(MotionContext),progress=useCycle(1800,active),[width,setWidth]=useState(0);
-  const segment:ViewStyle={height:3,width:'28%',borderRadius:3,backgroundColor:color};
-  return <View testID="activity-track" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={{height:3,overflow:'hidden',borderRadius:3,backgroundColor:background}}>
+  const segment:ViewStyle={height:1.5,width:'28%',backgroundColor:color};
+  return <View testID="activity-track" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={{height:1.5,overflow:'hidden',backgroundColor:background}}>
     {web?<View style={[segment,active?css.sweep:null]}/>:<Animated.View style={[segment,{transform:[{translateX:active?progress.interpolate({inputRange:[0,1],outputRange:[-.28*width,width]}):0}]}]}/>}
   </View>;
 }

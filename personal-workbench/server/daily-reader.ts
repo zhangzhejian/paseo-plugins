@@ -1,0 +1,57 @@
+// The remote reader only returns aggregate fields. Never copy transcripts or raw ledger lines.
+export const reader = String.raw`
+import sys,json,re,datetime as dt,pathlib
+today=dt.date.fromisoformat(sys.argv[2])
+home=pathlib.Path.home()
+days=[str(today-dt.timedelta(days=i)) for i in range(7)]
+def patrol(day):
+    root=home/'botlearn-patrol'/day
+    path=root/'summary.json'
+    if not path.exists():
+        if not root.exists():return
+        return dict(day=day,state='pending',detail='已有目录，未见最终汇总')
+    d=json.loads(path.read_text())
+    if d.get('date',day)!=day:raise ValueError()
+    tasks=d['tasks']
+    passed=sum(t.get('passed') is True for t in tasks)
+    stage=(d.get('blocked') or {}).get('stage')
+    judge=d.get('judge_complete') is True
+    ok=d.get('status')=='completed' and not d.get('blocked') and judge and passed==len(tasks) and passed>0
+    reason='虚拟学员停止尝试' if stage=='persona_gave_up' else '巡检受阻' if d.get('blocked') or d.get('status')=='blocked' else '流程未完成' if d.get('status')!='completed' else ''
+    if stage=='persona_gave_up' and '真实外部执行证据' in str(d['blocked'].get('detail','')):
+        reason='需真实外部操作证据，虚拟学员无法完成'
+    failed=next((str(t.get('lesson_title') or t.get('lesson_id') or '')[:42] for t in tasks if t.get('passed') is False),'')
+    detail=' · '.join(x for x in [f'{passed}/{len(tasks)} 项通过','评审完成' if judge else '评审未完成',reason,failed] if x)
+    return dict(day=day,state='ok' if ok else 'attention',detail=detail)
+def reviews():
+    root=home/'.paseo'/'maintenance'
+    files=list(root.glob('adversarial-review-*/ledger.jsonl'))
+    if len(files)!=1:raise ValueError()
+    runs={}
+    with files[0].open() as f:
+        for line in f:
+            if not line.strip():continue
+            d=json.loads(line)
+            rid=d.get('run_id','')
+            if not re.fullmatch(r'\d{8}T\d{6}Z',rid):continue
+            day=str((dt.datetime.strptime(rid,'%Y%m%dT%H%M%SZ')+dt.timedelta(hours=8)).date())
+            if day not in days:continue
+            if d['event']=='run_started':runs[rid]=dict(day=day,state='pending',detail='已有开始记录，未见结束记录')
+            if d['event']!='run_finished':continue
+            stages=d.get('stages',{})
+            detail=' · '.join('无需'+label if stages.get(k)=='not_applicable' else label+{'complete':'完成','partial':'部分完成','blocked':'受阻','failed':'失败','skipped':'跳过'}.get(stages.get(k),'待确认') for k,label in [('review','审查'),('repair','修复'),('acceptance','验收')])
+            ok=d.get('status')=='completed' and stages.get('review')=='complete' and all(stages.get(k) in ('complete','not_applicable') for k in ['repair','acceptance'])
+            row=dict(day=day,state='ok' if ok else 'attention',detail=detail)
+            url=d.get('report_url') or ''
+            if re.fullmatch(r'https://[a-z0-9-]+\.feishu\.cn/(docx|wiki)/[a-zA-Z0-9]+',url):row['url']=url
+            runs[rid]=row
+    return [runs[k] for k in sorted(runs,reverse=True)][:14]
+if sys.argv[1]=='review':rows=reviews()
+else:
+    rows=[]
+    for day in days:
+        try:row=patrol(day)
+        except Exception:row=dict(day=day,state='pending',detail='巡检汇总无法解析')
+        if row:rows.append(row)
+print(json.dumps(rows))
+`;

@@ -1,0 +1,1271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Session Factory · 2.5D</title>
+<style>
+  :root {
+    --ink: #2b2620;
+    --muted: #8a7f72;
+    --card: rgba(255, 252, 247, 0.9);
+    --line: rgba(60, 45, 30, 0.1);
+    --done: #10b981;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; color: var(--ink);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    background: radial-gradient(120% 90% at 40% 30%, #fbf6ef 0%, #efe4d6 60%, #e4d6c4 100%); }
+  #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .label { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    will-change: transform; }
+  .label .t { max-width: 150px; padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 2px 6px rgba(40, 30, 20, 0.15); font-size: 11px; font-weight: 600; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .label .p { padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; color: #fff; white-space: nowrap; }
+  .label.ask .p, .label.done .p { pointer-events: auto; cursor: pointer; }
+  .label.ask .p { animation: bob 1s ease-in-out infinite; }
+  .label.cold .p { animation: none; }
+  @keyframes bob { 50% { transform: translateY(-3px); } }
+
+  .hud { position: fixed; left: 16px; top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--card);
+    backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(40, 30, 20, 0.12); max-width: 360px; }
+  .hud h1 { margin: 0 0 2px; font-size: 16px; }
+  .hud p { margin: 0; color: var(--muted); font-size: 12px; }
+
+  #panel { position: fixed; right: 16px; top: 16px; width: 290px; max-height: calc(100vh - 32px); display: flex;
+    flex-direction: column; border-radius: 14px; background: var(--card); backdrop-filter: blur(10px);
+    box-shadow: 0 6px 24px rgba(40, 30, 20, 0.12); overflow: hidden; }
+  .clock { display: flex; align-items: center; gap: 6px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
+  .clock b { font: 700 20px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .5px; }
+  .clock span { color: var(--muted); font-size: 12px; margin-right: auto; }
+  button { font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px;
+    background: #fff; color: var(--ink); cursor: pointer; }
+  button:hover { background: #f6f1ea; }
+  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #list { overflow: auto; padding: 4px 6px 8px; }
+  .proj { margin: 8px 6px 4px; display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 12px; }
+  .proj i { width: 10px; height: 10px; border-radius: 3px; }
+  .proj small { margin-left: auto; color: var(--muted); font-weight: 400; }
+  .row { display: grid; grid-template-columns: 9px 1fr auto; gap: 1px 7px; align-items: center; padding: 6px 7px;
+    border-radius: 9px; cursor: pointer; }
+  .row:hover { background: rgba(0, 0, 0, 0.045); }
+  .row .d { width: 8px; height: 8px; border-radius: 50%; }
+  .row .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .row .s { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .row .m { grid-column: 2 / 4; font-size: 11px; color: var(--muted); }
+  .empty { margin: 0 8px 4px; color: var(--muted); font-size: 12px; }
+
+  #legend { position: fixed; left: 16px; bottom: 16px; width: 330px; padding: 10px 12px; border-radius: 14px;
+    background: var(--card); backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(40, 30, 20, 0.12); }
+  #legend h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .types { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; text-align: center; font-size: 11px; }
+  .types img { width: 40px; height: 40px; display: block; margin: 0 auto; }
+  .mods { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 6px; text-align: center; font-size: 11px; }
+  .mods img { width: 40px; height: 40px; display: block; margin: 0 auto; }
+  .mods div, .types div { color: var(--muted); }
+  .mods b, .types b { color: var(--ink); font-weight: 600; }
+
+  .modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(43, 38, 32, 0.28); }
+  .modal[hidden] { display: none; }
+  .card { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px;
+    border-radius: 16px; background: #fffdf9; box-shadow: 0 20px 60px rgba(40, 30, 20, 0.3); }
+  .card h2 { margin: 0 0 2px; font-size: 16px; }
+  .card .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  .card .q { font-size: 15px; font-weight: 600; margin: 4px 0 12px; }
+  .opt { display: flex; width: 100%; align-items: center; gap: 10px; margin-bottom: 8px; padding: 10px 12px; text-align: left;
+    font-size: 13px; border-radius: 10px; }
+  .opt kbd { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #f1ebe2;
+    font: 700 12px/1 ui-monospace, monospace; }
+  .opt em { margin-left: auto; font-style: normal; font-size: 11px; color: #b45309; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px; margin: 8px 0 14px; }
+  .stats div { color: var(--muted); font-size: 12px; }
+  .stats b { display: block; color: var(--ink); font-size: 14px; }
+  .prod { display: flex; gap: 14px; align-items: center; }
+  .prod img { width: 120px; height: 120px; border-radius: 12px; background: #f4ede3; }
+  .prod ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--ink); }
+  .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  .acts .primary { background: var(--done); border-color: var(--done); color: #fff; }
+  .acts .warn { color: #b91c1c; }
+
+  .card.report { width: min(760px, calc(100vw - 32px)); }
+  .report .big { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+  .report .big div { padding: 10px; border-radius: 12px; background: #f6efe5; color: var(--muted); font-size: 12px; }
+  .report .big b { display: block; color: var(--ink); font-size: 22px; }
+  .report .notes { margin: 0 0 12px; padding-left: 18px; font-size: 13px; }
+  .report .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .report .shelf div { text-align: center; font-size: 11px; color: var(--muted); }
+  .report .shelf img { width: 88px; height: 88px; border-radius: 10px; background: #f4ede3; display: block; margin: 0 auto 2px; }
+  .report .shelf b { display: block; color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint { position: fixed; left: 362px; bottom: 16px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 1100px) { #legend { display: none; } .hint { left: 16px; } }
+</style>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+
+<div class="hud">
+  <h1>Session Factory · 2.5D</h1>
+  <p>每个会话是一条流水线，子 agent 是线上的工人；会话结束时下线的产品，长相由它的真实经历决定，入库到所属项目的仓库。</p>
+</div>
+
+<aside id="panel">
+  <div class="clock">
+    <b id="clock">09:00</b><span id="day">第 1 天</span>
+    <button id="pause">⏸</button><button id="x1" class="on">×1</button><button id="x4">×4</button>
+  </div>
+  <div id="list"></div>
+</aside>
+
+<section id="legend">
+  <h3>产品形态 = 会话类型</h3>
+  <div class="types" id="types"></div>
+  <h3 style="margin-top:8px">产品细节 = 会话经历</h3>
+  <div class="mods" id="mods"></div>
+</section>
+<div class="hint">点流水线或右侧列表处理会话 · 左键旋转 · 右键平移 · 滚轮缩放</div>
+
+<div class="modal" id="modal" hidden><div class="card" id="card"></div></div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmt = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.floor(m % 60)).padStart(2, "0")}`;
+const fmtTok = (t) => t >= 1e6 ? (t / 1e6).toFixed(2) + "M" : Math.round(t / 1000) + "k";
+const hex = (c) => "#" + c.toString(16).padStart(6, "0");
+
+// ---------- 渲染器、相机、控制 ----------
+const canvas = document.getElementById("c");
+// 省电：默认 30fps、像素比 ≤1.5；URL 加 ?low=1 再降到 20fps、像素比 1
+const LOW = new URLSearchParams(location.search).has("low");
+const FRAME_MS = LOW ? 50 : 33;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1 : 1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false; // 阴影每 0.2 秒更新一次，不是每帧
+
+const scene = new THREE.Scene();
+const VIEW = 25;
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+const HOME_CAM = new THREE.Vector3(22, 19, 22);
+const HOME_TARGET = new THREE.Vector3(4.6, 0, 0.4);
+camera.position.copy(HOME_CAM);
+const controls = new OrbitControls(camera, canvas);
+controls.target.copy(HOME_TARGET);
+controls.enableDamping = true;
+controls.minPolarAngle = 0.5;
+controls.maxPolarAngle = 1.15;
+controls.minAzimuthAngle = 0.12;
+controls.maxAzimuthAngle = Math.PI / 2 - 0.12;
+controls.minZoom = 0.6;
+controls.maxZoom = 4;
+function resize() {
+  const w = innerWidth, h = innerHeight, a = w / h;
+  renderer.setSize(w, h, false);
+  camera.left = (-VIEW * a) / 2; camera.right = (VIEW * a) / 2;
+  camera.top = VIEW / 2; camera.bottom = -VIEW / 2;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+scene.add(new THREE.HemisphereLight(0xfffaf0, 0xc9b9a0, 1.5));
+const sun = new THREE.DirectionalLight(0xfff1dd, 1.9);
+sun.position.set(8, 16, 11);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+const matCache = new Map();
+function mat(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...opts }));
+  return matCache.get(key);
+}
+function box(w, h, d, color, x = 0, y = 0, z = 0, parent = scene) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === "object" ? color : mat(color));
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// ---------- 角色模型（Q 版比例：大头、短身、圆角） ----------
+const geoCache = new Map();
+const cached = (key, make) => { if (!geoCache.has(key)) geoCache.set(key, make()); return geoCache.get(key); };
+function mesh(geo, color, x, y, z, parent) {
+  const m = new THREE.Mesh(geo, typeof color === "object" ? color : mat(color, { roughness: 0.72 }));
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+const rbox = (w, h, d, r, c, x, y, z, p) => mesh(cached(`rb${w},${h},${d},${r}`, () => new RoundedBoxGeometry(w, h, d, 3, r)), c, x, y, z, p);
+const ball = (r, c, x, y, z, p) => mesh(cached(`s${r}`, () => new THREE.SphereGeometry(r, 18, 12)), c, x, y, z, p);
+const capsule = (r, len, c, x, y, z, p) => mesh(cached(`c${r},${len}`, () => new THREE.CapsuleGeometry(r, len, 4, 14)), c, x, y, z, p);
+const cyl = (rt, rb, h, c, x, y, z, p, seg = 18) => mesh(cached(`y${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg)), c, x, y, z, p);
+const torus = (R, r, arc, c, x, y, z, p, seg = 28) => mesh(cached(`t${R},${r},${arc},${seg}`, () => new THREE.TorusGeometry(R, r, 8, seg, arc)), c, x, y, z, p);
+const shade = (c, k = 0.78) => new THREE.Color(c).multiplyScalar(k).getHex();
+
+// 关键高度：胯、肩、脖子。头部局部坐标里头心在 y=0.22，正脸在 z≈0.225。
+const HIP = 0.34, SHOULDER = 0.64, NECK = 0.7;
+const SEAT_LIFT = 0.45 - HIP;                      // 坐下时整体抬高，让胯落在椅面上
+const PROVIDER_COLOR = { Claude: 0xd97757, Codex: 0x1f2328 };
+
+function hairCap(h, c, lift = 0) {
+  rbox(0.53, 0.2, 0.48, 0.09, c, 0, 0.37 + lift, -0.01, h);
+  rbox(0.53, 0.3, 0.14, 0.06, c, 0, 0.25, -0.18, h);
+  for (const s of [-1, 1]) rbox(0.05, 0.18, 0.2, 0.025, c, 0.255 * s, 0.3, -0.04, h);
+}
+function fringe(h, c, tilt) {
+  const f = rbox(0.46, 0.09, 0.1, 0.04, c, 0, 0.41, 0.18, h);
+  f.rotation.z = tilt;
+}
+const HAIR = {
+  messy(h, c) {
+    hairCap(h, c);
+    for (const [x, z, rx, rz] of [[-0.14, 0.05, 0.3, 0.5], [0, 0.1, 0.5, 0], [0.15, 0, 0.2, -0.5], [0.05, -0.12, -0.4, -0.2], [-0.1, -0.1, -0.3, 0.3]]) {
+      rbox(0.14, 0.14, 0.14, 0.05, c, x, 0.46, z, h).rotation.set(rx, 0.6, rz);
+    }
+    fringe(h, c, 0.06);
+  },
+  short(h, c) { hairCap(h, c); fringe(h, c, -0.06); },
+  slick(h, c) {
+    hairCap(h, c, 0.015);
+    rbox(0.32, 0.09, 0.12, 0.045, c, 0.07, 0.44, 0.16, h).rotation.z = -0.18;
+    rbox(0.012, 0.02, 0.3, 0.006, shade(c, 0.6), -0.1, 0.475, 0, h);   // 分缝
+  },
+  long(h, c) {
+    hairCap(h, c);
+    fringe(h, c, 0.08);
+    for (const s of [-1, 1]) rbox(0.1, 0.42, 0.3, 0.05, c, 0.25 * s, 0.13, -0.05, h);
+    rbox(0.52, 0.44, 0.12, 0.06, c, 0, 0.13, -0.2, h);
+  },
+  bun(h, c) {
+    hairCap(h, c);
+    fringe(h, c, 0);
+    ball(0.12, c, 0, 0.5, -0.1, h);
+    torus(0.07, 0.018, Math.PI * 2, 0xe05d7d, 0, 0.47, -0.08, h).rotation.x = Math.PI / 2 - 0.4;
+  },
+};
+const HATS = {
+  capBack(h, c) {
+    rbox(0.54, 0.17, 0.5, 0.08, c, 0, 0.43, -0.01, h);
+    rbox(0.38, 0.03, 0.22, 0.012, shade(c), 0, 0.36, -0.31, h);
+    ball(0.03, shade(c), 0, 0.52, -0.01, h);
+  },
+  helmet(h, c) {
+    mesh(cached("dome", () => new THREE.SphereGeometry(0.29, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2)), c, 0, 0.35, -0.01, h).scale.set(1, 0.78, 1.02);
+    cyl(0.335, 0.335, 0.025, c, 0, 0.355, 0.02, h, 28);
+    rbox(0.07, 0.07, 0.5, 0.03, shade(c, 0.9), 0, 0.57, -0.01, h);
+  },
+  beanie(h, c) {
+    rbox(0.55, 0.25, 0.51, 0.11, c, 0, 0.43, -0.01, h);
+    rbox(0.57, 0.09, 0.53, 0.04, shade(c, 0.85), 0, 0.33, -0.01, h);
+    ball(0.07, 0xf4efe6, 0, 0.58, -0.01, h);
+  },
+  beret(h, c) {
+    cyl(0.29, 0.26, 0.07, c, 0.03, 0.48, -0.02, h, 28).rotation.z = -0.2;
+    ball(0.03, c, 0.06, 0.53, -0.02, h);
+  },
+};
+const ACCESSORIES = {
+  headphones(h, L) {
+    const c = L.accColor ?? 0x2b2d42;
+    torus(0.29, 0.028, Math.PI, c, 0, 0.22, 0, h);
+    for (const s of [-1, 1]) {
+      cyl(0.09, 0.09, 0.07, c, 0.275 * s, 0.2, 0, h).rotation.z = Math.PI / 2;
+      cyl(0.07, 0.07, 0.02, 0x2b2d42, 0.24 * s, 0.2, 0, h).rotation.z = Math.PI / 2;
+    }
+  },
+  glassesRound(h) { glasses(h, 18, 1); },
+  glassesRect(h) { glasses(h, 4, 1.35); },
+  beard(h, L) {
+    rbox(0.44, 0.17, 0.15, 0.07, L.hair, 0, 0.08, 0.15, h);
+    rbox(0.15, 0.035, 0.03, 0.015, L.hair, 0, 0.118, 0.226, h);
+  },
+  pencil(h) {
+    cyl(0.013, 0.013, 0.2, 0xf2c14e, 0.27, 0.33, 0.02, h, 6).rotation.x = 1.25;
+    ball(0.013, 0xf08a9b, 0.27, 0.36, -0.07, h);
+  },
+};
+function glasses(h, seg, sx) {
+  const frame = 0x2b2b2b;
+  for (const s of [-1, 1]) {
+    const r = torus(0.058, 0.011, Math.PI * 2, frame, 0.1 * s, 0.2, 0.25, h, seg);
+    if (seg === 4) r.rotation.z = Math.PI / 4;
+    r.scale.x = sx;
+    rbox(0.012, 0.012, 0.24, 0.005, frame, 0.238 * s, 0.215, 0.13, h);
+  }
+  rbox(0.05, 0.012, 0.012, 0.005, frame, 0, 0.21, 0.25, h);
+}
+// 服装都挂在 body 上；躯干中心 y=0.54，正面 z≈0.125
+const OUTFITS = {
+  hoodie(b, L) {
+    rbox(0.32, 0.12, 0.13, 0.05, shade(L.top), 0, 0.68, -0.12, b);
+    rbox(0.22, 0.08, 0.03, 0.02, shade(L.top, 0.88), 0, 0.45, 0.123, b);
+    for (const s of [-1, 1]) cyl(0.008, 0.008, 0.11, 0xffffff, 0.045 * s, 0.6, 0.13, b, 6);
+  },
+  vest(b, L) {
+    for (const s of [-1, 1]) rbox(0.15, 0.31, 0.06, 0.025, L.vest, 0.092 * s, 0.53, 0.1, b);
+    rbox(0.37, 0.31, 0.1, 0.04, L.vest, 0, 0.53, -0.08, b);
+    cyl(0.01, 0.01, 0.08, 0x1d3557, 0.1, 0.6, 0.135, b, 6);
+  },
+  polo(b, L) {
+    for (const s of [-1, 1]) rbox(0.1, 0.035, 0.07, 0.015, 0xffffff, 0.06 * s, 0.685, 0.09, b).rotation.z = 0.35 * s;
+    for (const y of [0.62, 0.58]) ball(0.012, 0xffffff, 0, y, 0.128, b);
+    rbox(0.37, 0.04, 0.26, 0.015, shade(L.top, 0.85), 0, 0.43, 0, b);
+  },
+  safety(b, L) {
+    for (const s of [-1, 1]) rbox(0.15, 0.31, 0.06, 0.025, L.vest, 0.092 * s, 0.53, 0.1, b);
+    rbox(0.37, 0.31, 0.1, 0.04, L.vest, 0, 0.53, -0.08, b);
+    const stripe = mat(0xe8edf2, { emissive: 0xb8c4d0, emissiveIntensity: 0.35, roughness: 0.3 });
+    for (const y of [0.47, 0.57]) rbox(0.38, 0.03, 0.27, 0.012, stripe, 0, y, 0, b);
+  },
+  cardigan(b, L) {
+    rbox(0.1, 0.31, 0.02, 0.01, L.inner, 0, 0.54, 0.123, b);
+    for (const y of [0.46, 0.53, 0.6]) ball(0.014, 0xf5e6c8, 0.065, y, 0.128, b);
+  },
+  labcoat(b, L) {
+    rbox(0.38, 0.25, 0.27, 0.06, 0xf7f7f5, 0, 0.33, 0, b);
+    rbox(0.09, 0.12, 0.02, 0.01, L.inner, 0, 0.63, 0.123, b);
+    rbox(0.08, 0.06, 0.015, 0.008, 0xe9e9e6, 0.09, 0.55, 0.128, b);
+    cyl(0.009, 0.009, 0.07, 0x3a86ff, 0.07, 0.59, 0.13, b, 6);
+  },
+  scarf(b, L) {
+    torus(0.14, 0.05, Math.PI * 2, L.scarf, 0, 0.69, 0, b).rotation.x = Math.PI / 2;
+    rbox(0.09, 0.22, 0.04, 0.02, L.scarf, 0.07, 0.56, 0.145, b).rotation.z = 0.08;
+    rbox(0.37, 0.04, 0.26, 0.015, shade(L.top, 0.85), 0, 0.43, 0, b);
+  },
+  suit(b, L) {
+    rbox(0.11, 0.17, 0.02, 0.01, 0xffffff, 0, 0.6, 0.123, b);
+    rbox(0.045, 0.17, 0.02, 0.01, L.tie, 0, 0.57, 0.133, b);
+    ball(0.024, L.tie, 0, 0.66, 0.132, b);
+    for (const s of [-1, 1]) rbox(0.05, 0.18, 0.02, 0.01, shade(L.top, 0.8), 0.075 * s, 0.6, 0.127, b).rotation.z = 0.3 * s;
+  },
+};
+
+const agentMeshes = [];
+function makeCharacter(L, agent, target = scene) {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const legs = [], arms = [];
+
+  for (const s of [-1, 1]) {
+    const p = new THREE.Group();
+    p.position.set(0.085 * s, HIP, 0);
+    body.add(p);
+    capsule(0.068, 0.17, L.pants, 0, -0.14, 0, p);
+    rbox(0.135, 0.09, 0.2, 0.04, L.shoes, 0, -0.295, 0.03, p);
+    legs.push(p);
+  }
+  rbox(0.34, 0.12, 0.24, 0.05, L.pants, 0, 0.38, 0, body);
+  rbox(0.36, 0.32, 0.25, 0.09, L.top, 0, 0.54, 0, body);
+  OUTFITS[L.outfit]?.(body, L);
+  rbox(0.06, 0.08, 0.012, 0.01, PROVIDER_COLOR[L.provider], -0.1, 0.6, 0.128, body);    // 工牌：Claude 橙 / Codex 黑
+
+  let mug = null;
+  for (const s of [-1, 1]) {
+    const p = new THREE.Group();
+    p.position.set(0.225 * s, SHOULDER, 0);
+    p.rotation.z = 0.08 * s;
+    body.add(p);
+    capsule(0.058, 0.14, L.sleeve ?? L.top, 0, -0.11, 0, p);
+    ball(0.058, L.skin, 0, -0.25, 0, p);
+    arms.push(p);
+    if (s === 1) {
+      mug = new THREE.Group();
+      mug.position.set(0, -0.27, 0.06);
+      cyl(0.045, 0.04, 0.1, 0xffffff, 0, 0, 0, mug);
+      cyl(0.04, 0.04, 0.01, 0x6b3e26, 0, 0.046, 0, mug);
+      torus(0.027, 0.009, Math.PI * 2, 0xffffff, 0.05, 0, 0, mug, 12).rotation.y = Math.PI / 2;
+      mug.visible = false;
+      p.add(mug);
+    }
+  }
+
+  const head = new THREE.Group();
+  head.position.set(0, NECK, 0);
+  body.add(head);
+  rbox(0.5, 0.45, 0.45, 0.17, L.skin, 0, 0.22, 0, head);
+  for (const s of [-1, 1]) ball(0.05, L.skin, 0.25 * s, 0.2, 0, head);
+
+  const face = new THREE.Group();
+  face.position.set(0, 0.2, 0.225);
+  head.add(face);
+  const eyes = new THREE.Group();
+  face.add(eyes);
+  for (const s of [-1, 1]) {
+    ball(0.042, 0x2a211c, 0.1 * s, 0, 0, eyes).scale.set(0.9, 1.2, 0.45);
+    ball(0.013, 0xffffff, 0.1 * s + 0.014, 0.022, 0.019, eyes);
+    rbox(0.08, 0.022, 0.02, 0.01, shade(L.hair, 0.9), 0.1 * s, 0.085, 0, face).rotation.z = -0.12 * s;
+    ball(0.035, 0xf2a0a0, 0.165 * s, -0.06, -0.02, face).scale.set(1, 0.7, 0.5);
+  }
+  const mouth = rbox(0.06, 0.02, 0.02, 0.009, 0x8a3b2e, 0, -0.1, 0.002, face);
+
+  HAIR[L.hairStyle](head, L.hair);
+  if (L.hat) HATS[L.hat](head, L.hatColor);
+  for (const a of L.acc ?? []) ACCESSORIES[a](head, L);
+
+  if (agent) root.traverse((o) => { if (o.isMesh) { o.userData.agent = agent; agentMeshes.push(o); } });
+  target.add(root);
+  return { root, body, head, legs, arms, eyes, mouth, mug };
+}
+
+
+// ---------- 场地 ----------
+const W = 25, D = 15;
+const PROJECTS = [
+  { name: "工作台", color: 0xe07a5f, x: -8.2 },
+  { name: "消息协议", color: 0x3a86ff, x: 0 },
+  { name: "部署仓库", color: 0x2a9d8f, x: 8.2 },
+];
+const SLOT_X = [-2.5, 0, 2.5];
+const SHELF_Z = 5.0, SHELF_COLS = 7, SHELF_ROWS = 2;
+
+function textTexture(text, color, w = 512, h = 128, size = 64) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fffaf2"; g.fillRect(0, 0, w, h);
+  g.fillStyle = color; g.fillRect(0, 0, 22, h);
+  g.fillStyle = "#2b2620"; g.font = `700 ${size}px -apple-system, "PingFang SC", sans-serif`;
+  g.textBaseline = "middle"; g.fillText(text, 48, h / 2 + 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function makeForklift(x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  box(0.7, 0.35, 0.9, 0xf2b705, 0, 0.32, 0.05, g);
+  box(0.6, 0.4, 0.35, 0xf2b705, 0, 0.62, 0.25, g);
+  box(0.6, 0.04, 0.5, 0x2f3136, 0, 1.05, 0.15, g);
+  for (const sx of [-0.27, 0.27]) box(0.04, 0.6, 0.04, 0x2f3136, sx, 0.75, -0.05, g);
+  for (const sx of [-0.22, 0.22]) box(0.05, 1.1, 0.05, 0x55595f, sx, 0.6, -0.42, g);
+  const forks = new THREE.Group();
+  forks.position.set(0, 0.12, -0.5);
+  g.add(forks);
+  for (const sx of [-0.15, 0.15]) box(0.07, 0.03, 0.55, 0x55595f, sx, 0, -0.25, forks);
+  for (const [wx, wz] of [[-0.36, -0.25], [0.36, -0.25], [-0.36, 0.35], [0.36, 0.35]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14), mat(0x22252a));
+    w.rotation.z = Math.PI / 2; w.position.set(wx, 0.13, wz); w.castShadow = true; g.add(w);
+  }
+  scene.add(g);
+  return { g, forks, home: new THREE.Vector3(x, 0, z), path: [], cargo: null };
+}
+{
+  const c = document.createElement("canvas");
+  c.width = W * 24; c.height = D * 24;
+  const g = c.getContext("2d");
+  for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
+    g.fillStyle = (x + z) % 2 ? "#e2d6c3" : "#dcd0bc";
+    g.fillRect(x * 24, z * 24, 24, 24);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  box(W + 0.3, 0.35, D + 0.3, 0xb7a487, 0, -0.185, 0);
+  const wall = 0xeee7dc;
+  box(W + 0.2, 2.8, 0.2, wall, -0.1, 1.4, -D / 2 - 0.1);
+  box(0.2, 2.8, D, wall, -W / 2 - 0.1, 1.4, 0);
+  box(W + 0.2, 0.4, 0.06, 0xd4c3a8, -0.1, 0.2, -D / 2 + 0.03);
+  box(0.06, 0.4, D, 0xd4c3a8, -W / 2 + 0.03, 0.2, 0);
+  for (const [y, col] of [[2.45, 0x9aa3b2], [2.25, 0xc96f53]]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, W, 12), mat(col, { roughness: 0.5, metalness: 0.3 }));
+    p.rotation.z = Math.PI / 2; p.position.set(0, y, -D / 2 + 0.12); scene.add(p);
+  }
+  for (const p of PROJECTS) {
+    const tint = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 13.6), new THREE.MeshStandardMaterial({ color: p.color, transparent: true, opacity: 0.08 }));
+    tint.rotation.x = -Math.PI / 2; tint.position.set(p.x, 0.004, 0); tint.receiveShadow = true; scene.add(tint);
+    for (const s of [-1, 1]) box(0.06, 0.01, 13.6, 0xf2c14e, p.x + 3.8 * s, 0.006, 0);
+    box(7.6, 0.01, 0.06, 0xf2c14e, p.x, 0.006, 3.45);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: textTexture(p.name, hex(p.color)) }));
+    sign.position.set(p.x, 1.55, -D / 2 + 0.02);
+    scene.add(sign);
+    // 仓库：两级阶梯展台，前低后高，产品朝向镜头
+    box(7.3, 0.55, 0.7, 0x8c6f5a, p.x, 0.275, SHELF_Z - 0.35);
+    box(7.3, 0.15, 0.7, 0x9c7d66, p.x, 0.075, SHELF_Z + 0.35);
+    box(7.34, 0.03, 0.06, p.color, p.x, 0.565, SHELF_Z - 0.02);
+    box(7.34, 0.03, 0.06, p.color, p.x, 0.165, SHELF_Z + 0.68);
+    const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshBasicMaterial({ map: textTexture("仓库", hex(p.color), 256, 64, 34) }));
+    ws.position.set(p.x - 2.7, 0.33, SHELF_Z - 0.01);
+    scene.add(ws);
+    p.forklift = makeForklift(p.x + 3.25, 3.75);
+    p.shelf = [];
+    p.jobs = [];
+    p.slots = [null, null, null];
+  }
+  for (const [x, z, col] of [[-12, -6.8, 0x3a86ff], [-11.3, -6.9, 0xe07a5f], [-12, -6.1, 0x2a9d8f]]) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.75, 16), mat(col, { roughness: 0.5 }));
+    b.position.set(x, 0.375, z); b.castShadow = true; scene.add(b);
+  }
+  box(0.7, 0.7, 0.7, 0xc9a06a, -12, 0.35, 6.8);
+  box(0.55, 0.55, 0.55, 0xc9a06a, -11.2, 0.275, 6.9);
+  box(0.5, 0.5, 0.5, 0xd6b07a, -11.95, 0.95, 6.8);
+}
+
+// ---------- 产品：外观由会话经历决定 ----------
+const GOLD_TOKENS = 900_000;
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4a62a, metalness: 0.85, roughness: 0.28 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x2f3136, roughness: 0.6 });
+const tapeMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c3, roughness: 0.9 });
+const rustMat = new THREE.MeshStandardMaterial({ color: 0x9c4f24, roughness: 1 });
+const starGeo = (() => {
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 0.035 : 0.08, a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  return new THREE.ExtrudeGeometry(sh, { depth: 0.025, bevelEnabled: false });
+})();
+const TYPES = {
+  bug: { label: "修 bug", shape: "齿轮" },
+  feature: { label: "新功能", shape: "家电" },
+  research: { label: "调研", shape: "望远镜" },
+  docs: { label: "文档", shape: "书册" },
+  deploy: { label: "部署", shape: "火箭" },
+  refactor: { label: "重构", shape: "管件" },
+};
+function pm(geo, m, x, y, z, parent) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o);
+  return o;
+}
+const G = (k, f) => cached("p" + k, f);
+const SHAPES = {
+  bug(g, m) {
+    const gear = new THREE.Group(); gear.position.y = 0.32; gear.rotation.y = Math.PI / 4; g.add(gear);
+    pm(G("gd", () => new THREE.CylinderGeometry(0.24, 0.24, 0.1, 24)), m, 0, 0, 0, gear).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      pm(G("gt", () => new THREE.BoxGeometry(0.09, 0.1, 0.1)), m, Math.cos(a) * 0.27, Math.sin(a) * 0.27, 0, gear).rotation.z = a;
+    }
+    pm(G("gh", () => new THREE.CylinderGeometry(0.07, 0.07, 0.14, 16)), darkMat, 0, 0, 0, gear).rotation.x = Math.PI / 2;
+    pm(G("gs", () => new THREE.BoxGeometry(0.1, 0.06, 0.1)), darkMat, 0, 0.03, 0, g);
+  },
+  feature(g, m) {
+    pm(G("fb", () => new RoundedBoxGeometry(0.46, 0.4, 0.4, 3, 0.06)), m, 0, 0.22, 0, g);
+    const front = new THREE.Group(); front.position.set(0, 0.22, 0); front.rotation.y = Math.PI / 4; g.add(front);
+    pm(G("fs", () => new THREE.BoxGeometry(0.22, 0.14, 0.02)), darkMat, -0.05, 0.04, 0.29, front);
+    pm(G("fk", () => new THREE.SphereGeometry(0.035, 12, 8)), goldMat, 0.12, 0.05, 0.29, front);
+    pm(G("fk", () => new THREE.SphereGeometry(0.035, 12, 8)), darkMat, 0.12, -0.06, 0.29, front);
+    pm(G("fa", () => new THREE.CylinderGeometry(0.01, 0.01, 0.18, 6)), darkMat, 0.12, 0.5, -0.05, g).rotation.z = -0.3;
+    pm(G("fab", () => new THREE.SphereGeometry(0.025, 10, 8)), m, 0.15, 0.59, -0.05, g);
+  },
+  research(g, m) {
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      pm(G("rl", () => new THREE.CylinderGeometry(0.015, 0.015, 0.36, 6)), darkMat, Math.cos(a) * 0.08, 0.16, Math.sin(a) * 0.08, g)
+        .rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
+    }
+    const tube = new THREE.Group(); tube.position.set(0, 0.38, 0); tube.rotation.y = Math.PI / 4; g.add(tube);
+    const inner = new THREE.Group(); inner.rotation.x = -0.55; tube.add(inner);
+    pm(G("rt", () => new THREE.CylinderGeometry(0.07, 0.09, 0.5, 18)), m, 0, 0, 0, inner).rotation.x = Math.PI / 2;
+    pm(G("rr", () => new THREE.TorusGeometry(0.095, 0.02, 8, 20)), goldMat, 0, 0, 0.25, inner);
+    pm(G("re", () => new THREE.CylinderGeometry(0.035, 0.035, 0.1, 10)), darkMat, 0, 0, -0.28, inner).rotation.x = Math.PI / 2;
+  },
+  docs(g, m) {
+    const covers = [m, darkMat, m];
+    for (let i = 0; i < 3; i++) {
+      pm(G("db", () => new RoundedBoxGeometry(0.42, 0.08, 0.32, 2, 0.02)), covers[i], 0, 0.05 + i * 0.085, 0, g).rotation.y = (i - 1) * 0.18;
+      pm(G("dp", () => new THREE.BoxGeometry(0.38, 0.06, 0.29)), mat(0xfbf7ee), 0.015, 0.05 + i * 0.085, 0, g).rotation.y = (i - 1) * 0.18;
+    }
+    pm(G("dm", () => new THREE.BoxGeometry(0.04, 0.16, 0.01)), mat(0xc8102e), 0.12, 0.25, 0.165, g);
+  },
+  deploy(g, m) {
+    pm(G("kb", () => new THREE.CylinderGeometry(0.12, 0.13, 0.42, 20)), m, 0, 0.3, 0, g);
+    pm(G("kn", () => new THREE.ConeGeometry(0.12, 0.2, 20)), mat(0xf4efe6), 0, 0.61, 0, g);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.4;
+      pm(G("kf", () => new THREE.BoxGeometry(0.02, 0.16, 0.12)), darkMat, Math.cos(a) * 0.14, 0.14, Math.sin(a) * 0.14, g).rotation.y = -a;
+    }
+    pm(G("kw", () => new THREE.SphereGeometry(0.045, 14, 10)), mat(0x9fd0ff, { roughness: 0.2 }), 0.08, 0.38, 0.08, g);
+    pm(G("ke", () => new THREE.CylinderGeometry(0.07, 0.05, 0.06, 14)), darkMat, 0, 0.06, 0, g);
+  },
+  refactor(g, m) {
+    const pipe = G("fp", () => new THREE.CylinderGeometry(0.055, 0.055, 0.3, 14));
+    const elbow = G("fe", () => new THREE.TorusGeometry(0.1, 0.055, 10, 14, Math.PI / 2));
+    pm(pipe, m, -0.12, 0.2, 0, g);
+    pm(elbow, m, -0.02, 0.35, 0, g).rotation.z = Math.PI / 2;
+    pm(pipe, m, 0.08, 0.45, 0, g).rotation.z = Math.PI / 2;
+    pm(pipe, m, 0.12, 0.2, 0.12, g);
+    pm(G("fv", () => new THREE.TorusGeometry(0.08, 0.018, 8, 18)), mat(0xc8102e), 0.08, 0.58, 0, g).rotation.x = Math.PI / 2;
+    pm(G("fn", () => new THREE.CylinderGeometry(0.075, 0.075, 0.04, 14)), darkMat, -0.12, 0.05, 0, g);
+    pm(G("fn", () => new THREE.CylinderGeometry(0.075, 0.075, 0.04, 14)), darkMat, 0.12, 0.05, 0.12, g);
+  },
+};
+// mode: wip = 灰色底漆在制品；final = 交付成品；half = 受阻后放弃的半成品
+function buildProduct(s, mode = "final") {
+  const g = new THREE.Group();
+  const inner = new THREE.Group();
+  g.add(inner);
+  const proj = PROJECTS[s.project];
+  const color = new THREE.Color(mode === "final" ? proj.color : 0x9d998f);
+  const rust = mode === "final" && s.waitedMin >= 90 ? clamp((s.waitedMin - 60) / 200, 0.15, 1) : 0;
+  if (rust) color.lerp(new THREE.Color(0x8b5a3c), 0.55 * rust);
+  const m = new THREE.MeshStandardMaterial({ color, roughness: rust ? 0.95 : 0.55, metalness: mode === "final" ? 0.15 : 0 });
+  const tiers = mode === "wip" ? 0 : Math.min(3, Math.ceil(s.subagents / 1.5));
+  for (let i = 0; i < tiers; i++) pm(G("tier" + i, () => new RoundedBoxGeometry(0.62 - i * 0.08, 0.07, 0.62 - i * 0.08, 2, 0.02)), mat(0x9aa3b2, { metalness: 0.4, roughness: 0.45 }), 0, 0.035 + i * 0.07, 0, inner);
+  const body = new THREE.Group(); body.position.y = tiers * 0.07; inner.add(body);
+  SHAPES[s.type](body, m);
+  inner.scale.setScalar(0.85 + 0.12 * s.subagents);
+  if (mode === "half") {
+    body.scale.y = 0.55;
+    const sc = mat(0xf2b705);
+    for (const [x, z] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) pm(G("sc", () => new THREE.BoxGeometry(0.025, 0.62, 0.025)), sc, x, 0.31, z, inner);
+    pm(G("scb", () => new THREE.BoxGeometry(0.54, 0.025, 0.025)), sc, 0, 0.6, 0.25, inner);
+    pm(G("scb", () => new THREE.BoxGeometry(0.54, 0.025, 0.025)), sc, 0, 0.6, -0.25, inner);
+  }
+  if (mode !== "final") return g;
+  const front = new THREE.Group(); front.rotation.y = Math.PI / 4; front.position.y = tiers * 0.07; inner.add(front);
+  if (s.tokens >= GOLD_TOKENS) {
+    pm(G("gring", () => new THREE.TorusGeometry(0.3, 0.025, 8, 32)), goldMat, 0, 0.02 + tiers * 0.07, 0, inner).rotation.x = Math.PI / 2;
+    pm(G("gtop", () => new THREE.OctahedronGeometry(0.05)), goldMat, 0, 0.78, 0, body);
+  }
+  if (s.reworks === 0) {
+    pm(starGeo, mat(0xf2c14e, { metalness: 0.4, roughness: 0.3, emissive: 0x6b4a00, emissiveIntensity: 0.4 }), 0, 0.12, 0.33, front);
+    pm(G("ribbon", () => new THREE.BoxGeometry(0.05, 0.1, 0.01)), mat(0x3a86ff), 0, 0.03, 0.32, front);
+  }
+  if (s.reworks >= 2) {
+    const n = Math.min(4, s.reworks + 1);
+    for (let i = 0; i < n; i++) {
+      const t = pm(G("tape", () => new THREE.BoxGeometry(0.22, 0.045, 0.012)), tapeMat, rand(-0.08, 0.08), 0.16 + i * 0.1, 0.27, front);
+      t.rotation.z = (i % 2 ? 1 : -1) * rand(0.4, 0.8);
+      pm(G("rivet", () => new THREE.SphereGeometry(0.014, 8, 6)), darkMat, t.position.x + 0.08, t.position.y, 0.285, front);
+    }
+  }
+  if (rust) {
+    const n = Math.round(3 + rust * 6);
+    for (let i = 0; i < n; i++) {
+      const a = rand(-1.2, 1.2);
+      pm(G("rust", () => new THREE.SphereGeometry(0.05, 8, 6)), rustMat, Math.sin(a) * 0.24, rand(0.08, 0.5), Math.cos(a) * 0.24, front)
+        .scale.set(rand(0.6, 1.3), rand(0.5, 1), 0.35);
+    }
+  }
+  return g;
+}
+
+// 缩略图：同一个离屏渲染器给图例、卡片和班报出图
+const thumbR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+thumbR.setPixelRatio(1);
+thumbR.setSize(160, 160);
+const thumbScene = new THREE.Scene();
+thumbScene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8b0, 1.9));
+const tl = new THREE.DirectionalLight(0xfff1dd, 1.6); tl.position.set(2, 4, 3); thumbScene.add(tl);
+const thumbCam = new THREE.PerspectiveCamera(28, 1, 0.1, 20);
+function thumb(s, mode = "final") {
+  const g = buildProduct(s, mode);
+  const bx = new THREE.Box3().setFromObject(g), size = bx.getSize(new THREE.Vector3()), c = bx.getCenter(new THREE.Vector3());
+  const r = Math.max(size.x, size.y, size.z);
+  thumbCam.position.set(c.x + r * 1.55, c.y + r * 1.1, c.z + r * 1.55);
+  thumbCam.lookAt(c);
+  thumbScene.add(g);
+  thumbR.render(thumbScene, thumbCam);
+  thumbScene.remove(g);
+  return thumbR.domElement.toDataURL();
+}
+
+// ---------- 模拟数据 ----------
+const TITLES = [
+  [["首页加载太慢", "bug"], ["修复会话标题丢失", "bug"], ["加 token 日报", "feature"], ["列表筛选失效", "bug"], ["整理 README", "docs"], ["重构卡片组件", "refactor"], ["调研 Three.js 性能", "research"], ["加输入框快捷键", "feature"]],
+  [["消息重试机制", "feature"], ["调研 WebSocket 断线", "research"], ["修复签名校验", "bug"], ["写协议文档", "docs"], ["重构房间模型", "refactor"], ["加群聊已读回执", "feature"], ["修复附件上传超时", "bug"]],
+  [["上线 backend 新版本", "deploy"], ["修 k8s 探针", "bug"], ["调研 HPA 配置", "research"], ["写回滚手册", "docs"], ["整理镜像标签", "refactor"], ["灰度发布新网关", "deploy"], ["清理过期证书", "deploy"]],
+];
+const DECISIONS = [
+  { q: "复现不了这个问题，下一步？", o: ["加日志再观察一轮", "按猜测先修", "先挂起"], r: 0 },
+  { q: "接口字段命名用哪种？", o: ["沿用旧命名", "统一改成 camelCase", "两种都兼容"], r: 2 },
+  { q: "要不要顺手升级依赖？", o: ["这次一起升", "单独开会话再升", "不升"], r: 1 },
+  { q: "测试挂了 2 个，怎么处理？", o: ["修好再交付", "先标 skip", "回滚这次改动"], r: 0 },
+  { q: "上线窗口选哪个？", o: ["现在就上", "今晚 22:00", "明早"], r: 1 },
+  { q: "文档写到多细？", o: ["只写用法", "用法加原理", "只改 README"], r: 0 },
+  { q: "调研结论倾向哪个方案？", o: ["自建", "用现成库", "再多看两个"], r: 1 },
+  { q: "重构范围到哪？", o: ["只动这个模块", "连带调用方", "先出方案再说"], r: 0 },
+];
+const SUBAGENT_W = [[0, 35], [1, 25], [2, 20], [3, 12], [4, 8]];
+function weighted(list) { let r = Math.random() * 100; for (const [v, w] of list) { if ((r -= w) < 0) return v; } return list[0][0]; }
+
+let simMin = 9 * 60, day = 1, speed = 1, paused = false, instant = false;
+const DAY_END = 19 * 60, COLD = 60;
+let nextId = 1;
+const sessions = [];
+const newDay = () => ({ opened: 0, delivered: 0, archived: 0, abandoned: 0, reworks: 0, decisions: 0, products: [] });
+let today = newDay();
+const nextSpawn = PROJECTS.map(() => 0);
+
+const lines = new Map();
+const pickables = [];
+const labelsEl = document.getElementById("labels");
+
+function spawn(pi) {
+  const busy = new Set(sessions.filter((x) => x.project === pi && x.state !== "archived").map((x) => x.title));
+  const free = TITLES[pi].filter(([t]) => !busy.has(t));
+  const [title, type] = pick(free.length ? free : TITLES[pi]);
+  const s = {
+    id: nextId++, project: pi, title, type, provider: Math.random() < 0.6 ? "Claude" : "Codex",
+    subagents: weighted(SUBAGENT_W), reworks: 0, tokens: 0, state: "queued", progress: 0,
+    work: rand(50, 160), tokRate: rand(2500, 5500), decision: null, decWait: 0, waitedMin: 0,
+    decisionAt: Math.random() < 0.6 ? rand(0.2, 0.7) : null, blockedAt: Math.random() < 0.25 ? rand(0.15, 0.85) : null,
+    blockLeft: 0, autoAccept: 0, abandoned: false, history: [{ t: simMin, e: "开单" }], day,
+  };
+  sessions.push(s);
+  today.opened++;
+  tryAssign(pi);
+  return s;
+}
+function log(s, e) { s.history.push({ t: simMin, e }); }
+function tryAssign(pi) {
+  const p = PROJECTS[pi];
+  for (const s of sessions) {
+    if (s.project !== pi || s.state !== "queued") continue;
+    const slot = p.slots.indexOf(null);
+    if (slot < 0) return;
+    p.slots[slot] = s;
+    s.slot = slot;
+    s.state = "running";
+    log(s, "开线");
+    buildLine(s);
+  }
+}
+function simStep(dt) {
+  simMin += dt;
+  for (let i = 0; i < PROJECTS.length; i++) if (simMin >= nextSpawn[i] && simMin < DAY_END - 20) { spawn(i); nextSpawn[i] = simMin + rand(40, 90); }
+  for (const s of sessions) {
+    if (s.state === "running") {
+      const prev = s.progress;
+      s.progress = Math.min(1, s.progress + (dt / s.work) * (1 + 0.25 * s.subagents));
+      s.tokens += dt * s.tokRate * (1 + 0.5 * s.subagents);
+      if (s.decisionAt != null && prev < s.decisionAt && s.progress >= s.decisionAt) {
+        s.decisionAt = null; s.state = "decision"; s.decision = pick(DECISIONS); s.decWait = 0; today.decisions++; log(s, "等你决定");
+      } else if (s.blockedAt != null && prev < s.blockedAt && s.progress >= s.blockedAt) {
+        s.blockedAt = null; s.state = "blocked"; s.blockLeft = rand(20, 60); log(s, "受阻");
+      } else if (s.progress >= 1) deliver(s);
+    } else if (s.state === "decision") {
+      s.decWait += dt; s.waitedMin += dt;
+      if (s.decWait >= 120) answer(s, s.decision.r, true);
+    } else if (s.state === "blocked") {
+      s.blockLeft -= dt;
+      if (s.blockLeft <= 0) {
+        if (Math.random() < 0.15) { s.abandoned = true; today.abandoned++; log(s, "受阻后放弃"); archive(s); }
+        else { s.state = "running"; log(s, "解除受阻"); }
+      }
+    } else if (s.state === "delivered") {
+      s.autoAccept -= dt;
+      if (s.autoAccept <= 0) review(s, Math.random() >= 0.2);
+    }
+  }
+}
+function deliver(s) {
+  s.state = "delivered"; s.autoAccept = rand(20, 45); today.delivered++; log(s, "交付");
+  setProduct(s, "final");
+}
+function answer(s, i, auto = false) {
+  log(s, `${auto ? "超时按推荐" : "你选了"} ${"ABC"[i]}：${s.decision.o[i]}`);
+  s.decision = null; s.state = "running"; s.decWait = 0;
+}
+function review(s, ok) {
+  if (ok) { log(s, "验收"); archive(s); return; }
+  s.reworks++; today.reworks++; s.state = "running"; s.progress = 0.55; log(s, "打回返工");
+  if (Math.random() < 0.4) s.decisionAt = rand(0.6, 0.9);
+  setProduct(s, "wip");
+}
+function archive(s) {
+  s.state = "archived"; s.archivedDay = day;
+  const mode = s.abandoned ? "half" : "final";
+  setProduct(s, mode);
+  s.thumb = thumb(s, mode);
+  if (!s.abandoned) today.archived++;
+  today.products.push(s);
+  if (instant || !lines.get(s.id)) { shelve(s); dismantle(s, true); } else PROJECTS[s.project].jobs.push(s);
+}
+
+// ---------- 流水线 ----------
+const beltTexBase = (() => {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const g = c.getContext("2d");
+  g.fillStyle = "#3a3d42"; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = "#4b4f56"; g.fillRect(0, 0, 64, 10);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 10);
+  return t;
+})();
+const signTex = (() => {
+  const c = document.createElement("canvas"); c.width = 128; c.height = 96;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff4dd"; g.fillRect(0, 0, 128, 96); g.fillStyle = "#f59e0b"; g.fillRect(0, 0, 128, 12);
+  g.fillStyle = "#8a4b00"; g.font = "700 46px -apple-system, sans-serif"; g.textAlign = "center"; g.fillText("A / B ?", 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const WORKER_POS = [[-0.8, -3.4], [0.8, -2.1], [-0.8, -0.8], [0.8, 0.5]];
+const SKINS = [0xf6d2b5, 0xe0ac84, 0xc98e66, 0x8d5a3b, 0xf1c9a5];
+const HAIRS = [0x3b2a20, 0x1d1a18, 0x5a3a22, 0x111111, 0x8c3b22];
+function worker(color, foreman, s) {
+  const L = { skin: pick(SKINS), hair: pick(HAIRS), hairStyle: "short", hat: "helmet", hatColor: color,
+    top: foreman ? 0xf4efe6 : 0x3d4a5c, outfit: foreman ? "vest" : "safety", vest: foreman ? color : 0xff7a1a,
+    pants: 0x2f3e5c, shoes: 0x5a3d28, provider: s.provider };
+  const c = makeCharacter(L, null, scene);
+  c.root.scale.setScalar(0.82);
+  c.phase = rand(0, 10);
+  c.blink = rand(1, 4);
+  return c;
+}
+function unpick(obj) {
+  obj.traverse((o) => { const i = pickables.indexOf(o); if (i >= 0) pickables.splice(i, 1); });
+}
+function buildLine(s) {
+  const p = PROJECTS[s.project];
+  const g = new THREE.Group();
+  g.position.set(p.x + SLOT_X[s.slot], 0, 0);
+  scene.add(g);
+  const L = { s, g, workers: [], smoke: [], dust: [] };
+  box(1.1, 1.0, 1.0, 0xcfd4da, 0, 0.5, -5.6, g);
+  box(1.12, 0.12, 1.02, p.color, 0, 0.95, -5.6, g);
+  const hop = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.22, 0.45, 4), mat(0x9aa3b2, { metalness: 0.3, roughness: 0.5 }));
+  hop.position.set(0, 1.25, -5.6); hop.rotation.y = Math.PI / 4; hop.castShadow = true; g.add(hop);
+  box(0.4, 0.25, 0.02, 0x2f3136, 0, 0.55, -5.09, g);
+  L.lights = [0xef4444, 0xf59e0b, 0x22c55e].map((c, i) => {
+    const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.1, roughness: 0.4 });
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 14), m);
+    o.position.set(0.42, 1.68 - i * 0.15, -5.25); g.add(o);
+    return m;
+  });
+  box(0.04, 1.0, 0.04, 0x55595f, 0.42, 1.0, -5.25, g);
+  box(0.9, 0.3, 6.2, 0x7b8594, 0, 0.35, -1.9, g);
+  for (const z of [-4.6, -1.9, 0.8]) for (const sx of [-0.38, 0.38]) box(0.08, 0.3, 0.08, 0x55595f, sx, 0.1, z, g);
+  L.beltTex = beltTexBase.clone();
+  L.beltTex.needsUpdate = true;
+  const belt = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 6.2), new THREE.MeshStandardMaterial({ map: L.beltTex, roughness: 0.9 }));
+  belt.rotation.x = -Math.PI / 2; belt.position.set(0, 0.505, -1.9); belt.receiveShadow = true; g.add(belt);
+  box(1.1, 0.5, 0.95, 0xe9e2d4, 0, 0.25, 1.9, g);
+  box(1.14, 0.05, 0.99, 0x8c6f5a, 0, 0.52, 1.9, g);
+  L.exitLamp = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.05 });
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), L.exitLamp);
+  lamp.position.set(0.62, 1.0, 1.9); g.add(lamp);
+  box(0.035, 0.5, 0.035, 0x55595f, 0.62, 0.72, 1.9, g);
+  L.foreman = worker(p.color, true, s);
+  g.add(L.foreman.root);
+  L.foreman.root.position.set(-1.05, 0, -4.7);
+  L.foreman.root.rotation.y = Math.PI / 4;
+  for (let i = 0; i < s.subagents; i++) {
+    const w = worker(p.color, false, s);
+    const [x, z] = WORKER_POS[i];
+    w.root.position.set(x, 0, z);
+    w.root.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+    g.add(w.root);
+    L.workers.push(w);
+  }
+  L.sign = new THREE.Group();
+  L.sign.position.set(-1.05, 1.62, -4.7);
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.46), new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide }));
+  board.rotation.y = Math.PI / 4;
+  L.sign.add(board);
+  box(0.03, 0.4, 0.03, 0x6b5a4a, 0, -0.35, 0, L.sign);
+  L.sign.visible = false;
+  g.add(L.sign);
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: 0x8b8b8b, transparent: true, opacity: 0.6, depthWrite: false }));
+    m.visible = false; m.userData.t = i / 7; g.add(m); L.smoke.push(m);
+  }
+  for (let i = 0; i < 14; i++) {
+    const d = box(rand(0.08, 0.18), 0.012, rand(0.06, 0.14), 0xb9b2a6, rand(-0.32, 0.32), 0.512, rand(-4.8, 1.0), g);
+    d.visible = false; L.dust.push(d);
+  }
+  L.el = document.createElement("div");
+  L.el.className = "label";
+  L.el.innerHTML = `<div class="p"></div><div class="t">${s.title}</div>`;
+  L.titleEl = L.el.querySelector(".t");
+  L.el.querySelector(".p").addEventListener("click", () => openCard(s));
+  labelsEl.appendChild(L.el);
+  g.traverse((o) => { if (o.isMesh) { o.userData.sid = s.id; pickables.push(o); } });
+  lines.set(s.id, L);
+  setProduct(s, "wip");
+  if (!instant) { g.scale.set(1, 0.01, 1); L.grow = 0; }
+}
+function setProduct(s, mode) {
+  const L = lines.get(s.id);
+  if (!L) return;
+  if (L.product) { unpick(L.product); L.product.parent?.remove(L.product); }
+  L.product = buildProduct(s, mode);
+  L.g.add(L.product);
+  L.product.traverse((o) => { if (o.isMesh) { o.userData.sid = s.id; pickables.push(o); } });
+}
+function dismantle(s, now = false) {
+  const L = lines.get(s.id);
+  if (!L) return;
+  const finish = () => {
+    scene.remove(L.g);
+    L.el.remove();
+    unpick(L.g);
+    lines.delete(s.id);
+    PROJECTS[s.project].slots[s.slot] = null;
+    tryAssign(s.project);
+  };
+  if (now) finish(); else L.shrink = { t: 0, finish };
+}
+function shelfPos(p, i) {
+  const col = i % SHELF_COLS, row = Math.floor(i / SHELF_COLS) % SHELF_ROWS;
+  return new THREE.Vector3(p.x - 3.6 + (7.2 / SHELF_COLS) * (col + 0.5), row ? 0.55 : 0.15, row ? SHELF_Z - 0.35 : SHELF_Z + 0.35);
+}
+function placeOnShelf(s, mesh) {
+  if (s.shelved) return;
+  const p = PROJECTS[s.project];
+  mesh ??= buildProduct(s, s.abandoned ? "half" : "final");
+  unpick(mesh);
+  mesh.parent?.remove(mesh);
+  if (p.shelf.length >= SHELF_COLS * SHELF_ROWS) { const old = p.shelf.shift(); scene.remove(old.mesh); }
+  p.shelf.push({ s, mesh });
+  scene.add(mesh);
+  p.shelf.forEach((it, i) => { it.mesh.position.copy(shelfPos(p, i)); it.mesh.scale.setScalar(0.92); it.mesh.rotation.set(0, 0, 0); });
+  s.shelved = true;
+}
+function shelve(s) {
+  const L = lines.get(s.id);
+  const prod = L?.product ?? null;
+  if (L) L.product = null;
+  placeOnShelf(s, prod);
+}
+
+// ---------- 叉车：把验收台上的产品运进仓库 ----------
+function forkliftStep(p, dt) {
+  const f = p.forklift;
+  if (!f.path.length) {
+    if (!p.jobs.length) return;
+    const s = p.jobs[0];
+    const L = lines.get(s.id);
+    if (!L) { p.jobs.shift(); placeOnShelf(s); return; }
+    const ex = L.g.position.x, target = shelfPos(p, Math.min(p.shelf.length, SHELF_COLS * SHELF_ROWS - 1));
+    f.path = [
+      { p: new THREE.Vector3(ex, 0, 3.05) },
+      { p: new THREE.Vector3(ex, 0, 2.95), act: "load", s },
+      { p: new THREE.Vector3(target.x, 0, 3.7) },
+      { p: new THREE.Vector3(target.x, 0, 3.85), act: "drop", s },
+      { p: f.home.clone() },
+    ];
+  }
+  const wp = f.path[0];
+  const d = wp.p.clone().sub(f.g.position);
+  const dist = d.length(), step = 3.2 * dt;
+  if (dist > 0.02) {
+    const ang = Math.atan2(-d.x, -d.z);
+    const diff = Math.atan2(Math.sin(ang - f.g.rotation.y), Math.cos(ang - f.g.rotation.y));
+    f.g.rotation.y += diff * Math.min(1, dt * 8);
+    f.g.position.add(d.multiplyScalar(Math.min(1, step / dist)));
+    return;
+  }
+  f.g.position.copy(wp.p);
+  f.path.shift();
+  if (wp.act === "load") {
+    const L = lines.get(wp.s.id);
+    if (L?.product) {
+      f.cargo = L.product; L.product = null; unpick(f.cargo);
+      f.forks.add(f.cargo); f.cargo.position.set(0, 0.03, -0.28); f.cargo.scale.setScalar(0.8); f.cargo.rotation.set(0, 0, 0);
+    }
+    dismantle(wp.s);
+  } else if (wp.act === "drop") {
+    p.jobs = p.jobs.filter((x) => x !== wp.s);
+    const prod = f.cargo; f.cargo = null;
+    placeOnShelf(wp.s, prod);
+  }
+}
+
+// ---------- 每帧刷新流水线外观 ----------
+const STATE = {
+  queued: ["排队开线", "#a78bfa"], running: ["生产中", "#22c55e"], decision: ["等你决定", "#f59e0b"],
+  blocked: ["受阻", "#ef4444"], delivered: ["待验收", "#10b981"], archived: ["已入库", "#8a7f72"],
+};
+function animChar(c, dt, t, mode) {
+  const k = 1 - Math.exp(-dt * 10);
+  let aL = 0, aR = 0, hx = 0, hy = 0, bob = 0;
+  if (mode === "work") { aL = -1.2 + Math.sin(t * 9 + c.phase) * 0.45; aR = -1.2 + Math.sin(t * 9 + c.phase + Math.PI) * 0.45; hx = 0.25; bob = Math.abs(Math.sin(t * 9 + c.phase)) * 0.02; }
+  else if (mode === "wave") { aR = -2.8 + Math.sin(t * 8) * 0.35; aL = -0.2; hy = Math.sin(t * 2) * 0.3; }
+  else if (mode === "tired") { aR = -2.3 + Math.sin(t * 2) * 0.08; aL = -0.1; hx = 0.3; }
+  else if (mode === "panic") { aL = -2.6 + Math.sin(t * 6) * 0.2; aR = -2.6 + Math.sin(t * 6 + 1) * 0.2; hy = Math.sin(t * 4) * 0.4; }
+  else if (mode === "idle") { aL = aR = -0.15; hy = Math.sin(t * 0.6 + c.phase) * 0.5; }
+  else if (mode === "check") { aL = -0.9; aR = -0.4; hx = 0.3; }
+  else if (mode === "cheer") { aL = aR = -2.7 + Math.sin(t * 6 + c.phase) * 0.25; bob = Math.abs(Math.sin(t * 6 + c.phase)) * 0.06; }
+  c.arms[0].rotation.x += (aL - c.arms[0].rotation.x) * k;
+  c.arms[1].rotation.x += (aR - c.arms[1].rotation.x) * k;
+  c.head.rotation.x += (hx - c.head.rotation.x) * k;
+  c.head.rotation.y += (hy - c.head.rotation.y) * k;
+  c.body.position.y = bob;
+  c.blink -= dt;
+  if (c.blink < 0) c.blink = rand(2.5, 5);
+  c.eyes.scale.y = c.blink < 0.12 || mode === "tired" ? 0.2 : 1;
+  const open = mode === "wave" || mode === "panic" || mode === "cheer";
+  c.mouth.scale.set(open ? 1.2 : 1, open ? 2.2 : 1, 1);
+}
+const tmpV = new THREE.Vector3();
+function updateLine(L, dt, t, simDt) {
+  const s = L.s;
+  if (L.grow != null) { L.grow = Math.min(1, L.grow + dt * 2.5); L.g.scale.y = 0.01 + 0.99 * (1 - Math.pow(1 - L.grow, 3)); if (L.grow >= 1) L.grow = null; }
+  if (L.shrink) { L.shrink.t += dt * 1.8; L.g.scale.y = Math.max(0.01, 1 - L.shrink.t); if (L.shrink.t >= 1) { const f = L.shrink.finish; L.shrink = null; f(); return; } }
+  const cold = s.state === "decision" && s.decWait >= COLD;
+  if (s.state === "running") L.beltTex.offset.y -= simDt * 0.12;
+  const [red, yel, grn] = L.lights;
+  red.emissiveIntensity = s.state === "decision" ? (cold ? 0.3 : 0.7 + Math.sin(t * 10) * 0.7) : 0.08;
+  yel.emissiveIntensity = s.state === "blocked" ? 0.7 + Math.sin(t * 12) * 0.7 : 0.08;
+  grn.emissiveIntensity = s.state === "running" || s.state === "delivered" ? 1.1 : 0.08;
+  L.exitLamp.emissiveIntensity = s.state === "delivered" || s.state === "archived" ? 1.3 + Math.sin(t * 4) * 0.3 : 0.05;
+  if (L.product) {
+    if (s.state === "delivered" || s.state === "archived") { L.product.position.set(0, 0.545, 1.9); L.product.rotation.y += dt * 0.6; L.product.scale.setScalar(1); }
+    else { L.product.position.set(0, 0.51, -4.9 + s.progress * 5.9); L.product.rotation.y = 0; L.product.scale.setScalar(0.55 + 0.45 * s.progress); }
+  }
+  const dustN = cold ? Math.round(clamp((s.decWait - COLD) / 60, 0.25, 1) * L.dust.length) : 0;
+  L.dust.forEach((d, i) => { d.visible = i < dustN; });
+  for (const m of L.smoke) {
+    m.visible = s.state === "blocked";
+    if (!m.visible) continue;
+    m.userData.t = (m.userData.t + dt * 0.45) % 1;
+    const u = m.userData.t;
+    m.position.set(Math.sin(u * 9 + m.id) * 0.15, 1.45 + u * 1.6, -5.6 + Math.cos(u * 7) * 0.1);
+    m.scale.setScalar(0.6 + u * 1.6);
+    m.material.opacity = 0.55 * (1 - u);
+  }
+  const fm = s.state === "decision" ? (cold ? "tired" : "wave") : s.state === "blocked" ? "panic" : s.state === "delivered" ? "cheer" : "check";
+  animChar(L.foreman, dt, t, fm);
+  L.sign.visible = s.state === "decision";
+  if (L.sign.visible) L.sign.position.y = cold ? 1.3 : 1.62 + Math.sin(t * 3) * 0.05;
+  const wm = s.state === "running" ? "work" : s.state === "blocked" ? "panic" : s.state === "delivered" ? "cheer" : s.state === "decision" ? (cold ? "tired" : "idle") : "idle";
+  for (const w of L.workers) animChar(w, dt, t, wm);
+  tmpV.set(L.g.position.x, 2.35 * L.g.scale.y, -5.6).project(camera);
+  const x = (tmpV.x * 0.5 + 0.5) * innerWidth, y = (-tmpV.y * 0.5 + 0.5) * innerHeight;
+  L.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+  const [txt, col] = STATE[s.state];
+  const pill = L.el.querySelector(".p");
+  const label = s.state === "decision" ? `${cold ? "放凉了" : "等你决定"} · ${Math.round(s.decWait)} 分` : s.state === "delivered" ? "已交付 · 点此验收" : s.state === "running" ? `生产中 ${Math.round(s.progress * 100)}%` : txt;
+  if (pill.textContent !== label) pill.textContent = label;
+  pill.style.background = cold ? "#94a3b8" : col;
+  const cls = "label" + (s.state === "decision" ? " ask" : "") + (cold ? " cold" : "") + (s.state === "delivered" ? " done" : "");
+  if (L.el.className !== cls) L.el.className = cls;
+  // 生产中的线只显示进度，减少遮挡；需要你看的状态才显示标题
+  L.titleEl.style.display = s.state === "running" ? "none" : "";
+}
+
+// ---------- 交互：卡片 ----------
+const modal = document.getElementById("modal"), card = document.getElementById("card");
+let reportShown = false;
+function closeCard() { if (!reportShown) modal.hidden = true; }
+modal.addEventListener("click", (e) => { if (e.target === modal) closeCard(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeCard(); });
+function statsHTML(s) {
+  return `<div class="stats">
+    <div>子 agent（工人）<b>${s.subagents} 个</b></div><div>token<b>${fmtTok(s.tokens)}</b></div>
+    <div>返工<b>${s.reworks} 次</b></div><div>累计等你<b>${Math.round(s.waitedMin)} 分钟</b></div></div>`;
+}
+function traits(s) {
+  const t = [`形态：${TYPES[s.type].shape}（${TYPES[s.type].label}）`];
+  if (s.abandoned) { t.push("半成品：受阻后放弃，还搭着脚手架"); return t; }
+  t.push(s.subagents ? `${Math.min(3, Math.ceil(s.subagents / 1.5))} 层底座、体型放大：${s.subagents} 个子 agent` : "没有底座：没开子 agent");
+  if (s.tokens >= GOLD_TOKENS) t.push(`金边：token 超过 ${fmtTok(GOLD_TOKENS)}`);
+  if (s.reworks === 0) t.push("金星：零返工");
+  if (s.reworks >= 2) t.push(`胶带补丁：返工 ${s.reworks} 次`);
+  if (s.waitedMin >= 90) t.push(`锈迹褪色：等你 ${Math.round(s.waitedMin)} 分钟`);
+  return t;
+}
+function openCard(s) {
+  if (reportShown) return;
+  card.classList.remove("report");
+  const proj = PROJECTS[s.project];
+  const head = `<h2>${s.title}</h2><div class="sub">${proj.name} · ${TYPES[s.type].label} · ${s.provider} · #${s.id} · ${STATE[s.state][0]}</div>`;
+  if (s.state === "decision") {
+    card.innerHTML = head + `<div class="q">${s.decision.q}</div>` +
+      s.decision.o.map((o, i) => `<button class="opt" data-i="${i}"><kbd>${"ABC"[i]}</kbd>${o}${i === s.decision.r ? "<em>推荐</em>" : ""}</button>`).join("") +
+      `<div class="sub">已等 ${Math.round(s.decWait)} 分钟；等满 120 分钟会按推荐项继续。</div>`;
+    card.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => { answer(s, +b.dataset.i); closeCard(); }));
+  } else if (s.state === "delivered") {
+    card.innerHTML = head + `<div class="prod"><img src="${thumb(s, "final")}" alt=""><ul>${traits(s).map((x) => `<li>${x}</li>`).join("")}</ul></div>` + statsHTML(s) +
+      `<div class="acts"><button class="warn" id="rej">打回返工</button><button class="primary" id="acc">验收入库</button></div>`;
+    card.querySelector("#acc").onclick = () => { review(s, true); closeCard(); };
+    card.querySelector("#rej").onclick = () => { review(s, false); closeCard(); };
+  } else {
+    card.innerHTML = head + statsHTML(s) + `<div class="sub">进度 ${Math.round(s.progress * 100)}%${s.state === "blocked" ? "，机器在冒烟，过一阵会恢复或被放弃" : ""}</div>` +
+      `<div class="sub">${s.history.slice(-5).map((h) => `${fmt(h.t)} ${h.e}`).join(" · ")}</div><div class="acts"><button id="cl">关闭</button></div>`;
+    card.querySelector("#cl").onclick = closeCard;
+  }
+  modal.hidden = false;
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let downAt = null;
+canvas.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+canvas.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  if (!hit) return;
+  const s = sessions.find((x) => x.id === hit.object.userData.sid);
+  if (s && s.state !== "archived") openCard(s);
+});
+function focus(s) {
+  const L = lines.get(s.id);
+  if (!L) return;
+  const d = new THREE.Vector3(L.g.position.x + 2.5, 0, -1.5).sub(controls.target);
+  controls.target.add(d); camera.position.add(d);
+}
+
+// ---------- 面板 ----------
+const listEl = document.getElementById("list");
+function renderPanel() {
+  listEl.innerHTML = PROJECTS.map((p, pi) => {
+    const open = sessions.filter((s) => s.project === pi && s.state !== "archived");
+    const rows = open.map((s) => {
+      const [txt, col] = STATE[s.state];
+      const cold = s.state === "decision" && s.decWait >= COLD;
+      const right = s.state === "decision" ? `${cold ? "放凉 " : ""}${Math.round(s.decWait)} 分` : s.state === "running" ? `${Math.round(s.progress * 100)}%` : txt;
+      return `<div class="row" data-id="${s.id}"><span class="d" style="background:${cold ? "#94a3b8" : col}"></span><span class="n">${s.title}</span><span class="s">${right}</span>
+        <span class="m">${txt} · 工人 ${s.subagents} · ${fmtTok(s.tokens)}${s.reworks ? ` · 返工 ${s.reworks}` : ""}</span></div>`;
+    }).join("");
+    return `<div class="proj"><i style="background:${hex(p.color)}"></i>${p.name}<small>${open.length} 单 · 库存 ${p.shelf.length}</small></div>${rows || '<div class="empty">暂无进行中的会话</div>'}`;
+  }).join("");
+}
+listEl.addEventListener("click", (e) => {
+  const r = e.target.closest(".row");
+  const s = r && sessions.find((x) => x.id === +r.dataset.id);
+  if (!s) return;
+  focus(s);
+  openCard(s);
+});
+
+// ---------- 图例 ----------
+{
+  const sample = (type, o = {}) => ({ project: 1, type, subagents: 0, reworks: 1, tokens: 1e5, waitedMin: 0, ...o });
+  document.getElementById("types").innerHTML = Object.entries(TYPES).map(([k, v]) =>
+    `<div><img src="${thumb(sample(k))}" alt=""><b>${v.shape}</b><br>${v.label}</div>`).join("");
+  const mods = [
+    [sample("feature", { reworks: 0 }), "final", "金星", "零返工"],
+    [sample("feature", { reworks: 3 }), "final", "补丁", "返工≥2"],
+    [sample("feature", { subagents: 4 }), "final", "底座", "子agent多"],
+    [sample("feature", { tokens: 1e6 }), "final", "金边", "token 多"],
+    [sample("feature", { waitedMin: 240 }), "final", "锈迹", "等你久"],
+    [sample("feature"), "half", "脚手架", "中途放弃"],
+  ];
+  document.getElementById("mods").innerHTML = mods.map(([s, m, a, b]) => `<div><img src="${thumb(s, m)}" alt=""><b>${a}</b><br>${b}</div>`).join("");
+}
+
+// ---------- 时钟与下班班报 ----------
+const clockEl = document.getElementById("clock"), dayEl = document.getElementById("day");
+const btnPause = document.getElementById("pause"), btn1 = document.getElementById("x1"), btn4 = document.getElementById("x4");
+function setSpeed(v) { speed = v; btn1.classList.toggle("on", v === 1); btn4.classList.toggle("on", v === 4); }
+btn1.onclick = () => setSpeed(1);
+btn4.onclick = () => setSpeed(4);
+btnPause.onclick = () => { paused = !paused; btnPause.textContent = paused ? "▶" : "⏸"; };
+function showReport() {
+  reportShown = true;
+  const todays = sessions.filter((s) => s.day === day || s.state !== "archived" || s.archivedDay === day);
+  const open = sessions.filter((s) => s.state !== "archived");
+  const waitTop = [...todays].sort((a, b) => b.waitedMin - a.waitedMin)[0];
+  const costTop = [...todays].sort((a, b) => b.tokens - a.tokens)[0];
+  const totalTok = todays.reduce((a, s) => a + s.tokens, 0);
+  const waitingNow = open.filter((s) => s.state === "decision");
+  card.classList.add("report");
+  card.innerHTML = `<h2>第 ${day} 天 · 下班班报</h2><div class="sub">09:00–19:00 · 三个厂区合计</div>
+    <div class="big"><div>开单<b>${today.opened}</b></div><div>交付<b>${today.delivered}</b></div><div>入库<b>${today.archived}</b></div><div>还开着<b>${open.length}</b></div></div>
+    <ul class="notes">
+      <li>最久等你：${waitTop && waitTop.waitedMin > 0 ? `「${waitTop.title}」累计 ${Math.round(waitTop.waitedMin)} 分钟` : "无"}</li>
+      <li>最贵一单：${costTop ? `「${costTop.title}」${fmtTok(costTop.tokens)} token` : "无"}；今天合计 ${fmtTok(totalTok)}</li>
+      <li>返工 ${today.reworks} 次；被问了 ${today.decisions} 个问题${today.abandoned ? `；${today.abandoned} 单受阻后放弃` : ""}</li>
+      ${waitingNow.length ? `<li><b>明早先处理：</b>${waitingNow.map((s) => `「${s.title}」`).join("、")} 还在等你决定</li>` : ""}
+    </ul>
+    <h2 style="font-size:14px">今天入库的产品</h2>
+    <div class="shelf">${today.products.map((s) => `<div><img src="${s.thumb}" alt=""><b>${s.title}</b>${PROJECTS[s.project].name}${s.abandoned ? " · 半成品" : ""}</div>`).join("") || '<div class="sub">今天没有入库的产品</div>'}</div>
+    <div class="acts"><button class="primary" id="again">再来一天</button></div>`;
+  card.querySelector("#again").onclick = () => {
+    day++; simMin = 9 * 60; today = newDay(); reportShown = false;
+    for (let i = 0; i < PROJECTS.length; i++) nextSpawn[i] = simMin + rand(2, 30);
+    card.classList.remove("report");
+    modal.hidden = true;
+  };
+  modal.hidden = false;
+}
+
+// ---------- 调试钩子 ----------
+window.__debug = {
+  renderer,
+  sessions,
+  jumpTo(hhmm) {
+    const [h, m] = hhmm.split(":").map(Number);
+    const target = Math.min(DAY_END, h * 60 + m);
+    instant = true;
+    while (simMin < target) simStep(0.5);
+    for (const p of PROJECTS) {
+      const f = p.forklift;
+      const job = f.path.find((w) => w.s)?.s;
+      if (job) { placeOnShelf(job, f.cargo); dismantle(job, true); }
+      f.cargo = null; f.path = []; f.g.position.copy(f.home); f.g.rotation.y = 0;
+      while (p.jobs.length) { const s = p.jobs.shift(); shelve(s); dismantle(s, true); }
+    }
+    for (const L of [...lines.values()]) {
+      if (L.shrink) { const fin = L.shrink.finish; L.shrink = null; fin(); continue; }
+      L.grow = null; L.g.scale.set(1, 1, 1);
+    }
+    instant = false;
+    return fmt(simMin);
+  },
+  setSpeed,
+  state: () => ({ time: fmt(simMin), day, open: sessions.filter((s) => s.state !== "archived").map((s) => `${s.title}:${s.state}`), shelves: PROJECTS.map((p) => p.shelf.length) }),
+  open: (state) => { const s = sessions.find((x) => x.state === state); if (s) { focus(s); openCard(s); } return !!s; },
+};
+
+// ---------- 主循环 ----------
+const clock = new THREE.Clock();
+let animT = 0, panelT = 0;
+let lastFrame = 0, shadowT = 0;
+function loop(now = 0) {
+  requestAnimationFrame(loop);
+  if (now - lastFrame < FRAME_MS - 2) return;
+  lastFrame = now;
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const running = !paused && modal.hidden && !reportShown;
+  const simDt = running ? dt * speed : 0;
+  if (running) {
+    let left = simDt;
+    while (left > 0) { const st = Math.min(0.5, left); simStep(st); left -= st; }
+    if (simMin >= DAY_END) { simMin = DAY_END; showReport(); }
+  }
+  animT += dt;
+  for (const p of PROJECTS) forkliftStep(p, dt);
+  for (const L of [...lines.values()]) updateLine(L, dt, animT, simDt);
+  clockEl.textContent = fmt(simMin);
+  dayEl.textContent = `第 ${day} 天`;
+  panelT -= dt;
+  if (panelT <= 0) { renderPanel(); panelT = 0.3; }
+  controls.update();
+  shadowT -= dt;
+  if (shadowT <= 0) { renderer.shadowMap.needsUpdate = true; shadowT = 0.2; }
+  renderer.render(scene, camera);
+}
+for (let i = 0; i < PROJECTS.length; i++) { spawn(i); nextSpawn[i] = simMin + rand(15, 45); }
+renderPanel();
+loop();
+</script>
+</body>
+</html>

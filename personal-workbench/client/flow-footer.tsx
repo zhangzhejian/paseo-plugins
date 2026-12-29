@@ -1,11 +1,12 @@
-import {Pressable,Text,View} from 'react-native';
+import {Text,View} from 'react-native';
 import type {PluginPopoverProps,PluginSidebarItemProps} from '@getpaseo/plugin/client';
 import {SidebarRow} from '@getpaseo/plugin/client/ui';
 import {combineCost,combineLive,costNote,streamName,usd} from '../shared/tokens';
 import {useTokens,type DeviceTokens} from './use-tokens';
 import {fmt} from './overview';
+import {tone,type,usePalette,type Palette} from './theme';
+import {Button,Dot,figure} from './ui';
 
-type Theme=PluginSidebarItemProps['theme'];
 const state:Record<DeviceTokens['status'],string>={ready:'实时',loading:'连接中',offline:'离线',missing:'未接入',error:'读取失败'};
 
 /** Live lane only: no 7-day snapshot reads from a sidebar row. Stops when the app is in the background. */
@@ -16,41 +17,37 @@ function useFlow(host:{id:string;label:string}){
 }
 
 /** Last five minutes (30 × 10 s), scaled to its own peak. */
-function Spark({values,theme}:{values:number[];theme:Theme}){
-  const recent=values.slice(-30),peak=Math.max(1,...recent);
+function Spark({values,p}:{values:number[];p:Palette}){
+  const recent=values.slice(-30),peak=Math.max(1,...recent),color=tone('running',p).mark;
   return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{flexDirection:'row',alignItems:'flex-end',gap:1,height:14,width:89}}>
-    {recent.map((v,i)=><View key={i} style={{width:2,height:v?Math.max(2,v/peak*14):1,borderRadius:1,backgroundColor:v?theme.colors.accent:theme.colors.border}}/>)}
+    {recent.map((v,i)=><View key={i} style={{width:2,height:v?Math.max(2,v/peak*14):1,borderRadius:1,backgroundColor:v?color:p.strong}}/>)}
   </View>;
 }
 
 export function FlowFooter({host,theme,openPopover}:PluginSidebarItemProps){
-  const {devices,fresh,live}=useFlow(host);
+  const {devices,fresh,live}=useFlow(host),p=usePalette(theme);
   const loading=!fresh.length&&devices.some(d=>d.status==='loading');
   const label=fresh.length?`实时 ${fmt(live.rate)} tok/s`:loading?'实时流速 · 连接中':'实时流速 · 无数据';
-  return <SidebarRow icon="Activity" label={label} onPress={()=>openPopover(FlowPopover)} trailing={fresh.length?<Spark values={live.output} theme={theme}/>:undefined}/>;
+  return <SidebarRow icon="Activity" label={label} onPress={()=>openPopover(FlowPopover)} trailing={fresh.length?<Spark values={live.output} p={p}/>:undefined}/>;
 }
 
 function FlowPopover({host,theme,close,openScreen}:PluginPopoverProps){
-  const {devices,fresh,live,today,cost}=useFlow(host),c=theme.colors,any=fresh.length>0;
+  const {devices,fresh,live,today,cost}=useFlow(host),p=usePalette(theme),any=fresh.length>0;
   const agents=fresh.flatMap(d=>d.live!.agents.map(a=>({...a,host:d.label}))).filter(a=>a.outputPerSec>0).sort((a,b)=>b.outputPerSec-a.outputPerSec).slice(0,3);
-  const muted={color:c.foregroundMuted,fontSize:11};
-  return <View style={{padding:14,gap:12,minWidth:260,maxWidth:340}}>
-    <View style={{gap:2}}>
+  const muted={...type.meta,color:p.muted},number={...type.code,color:p.sub},block={gap:4,borderTopWidth:1,borderTopColor:p.line,paddingHorizontal:14,paddingVertical:11};
+  const line=(key:string,mark:string|undefined,name:string,value:string,label?:string)=><View key={key} accessibilityLabel={label} style={{flexDirection:'row',alignItems:'center',gap:8}}>{!!mark&&<Dot color={mark}/>}<Text numberOfLines={1} style={{flex:1,minWidth:0,color:p.ink,...type.meta}}>{name}</Text><Text style={number}>{value}</Text></View>;
+  return <View style={{minWidth:240,maxWidth:340}}>
+    <View style={{paddingHorizontal:14,paddingTop:12,paddingBottom:11,gap:2}}>
       <Text style={muted}>输出速度 · 近 60 秒平均</Text>
-      <Text accessibilityLabel={`输出 ${any?fmt(live.rate):'无数据'} token 每秒`} style={{color:c.foreground,fontSize:28,fontWeight:'800',fontVariant:['tabular-nums']}}>{any?fmt(live.rate):'—'} <Text style={{fontSize:12,fontWeight:'500',color:c.foregroundMuted}}>tok/s</Text></Text>
-      <Text style={muted}>读入 {any?fmt(live.inputRate):'—'} tok/s · 调用 {any?fmt(live.calls):'—'} 次/分 · 今日 {any?fmt(today):'—'} tokens</Text>
+      <Text accessibilityLabel={`输出 ${any?fmt(live.rate):'无数据'} token 每秒`} style={{color:p.ink,...figure}}>{any?fmt(live.rate):'—'}<Text style={{...type.code,fontSize:12,letterSpacing:0,color:p.muted}}> tok/s</Text></Text>
+      <Text style={{...type.code,color:p.muted}}>读入 {any?fmt(live.inputRate):'—'} tok/s · 调用 {any?fmt(live.calls):'—'} 次/分</Text>
     </View>
-    {any&&<View style={{gap:2,borderTopWidth:1,borderTopColor:c.border,paddingTop:10}}>
-      <Text style={muted}>今日花费 · 按 LiteLLM 公开价估算</Text>
-      <Text accessibilityLabel={`今日花费约 ${cost.usd===null?'暂无价格':usd(cost.usd)}`} style={{color:c.foreground,fontSize:20,fontWeight:'700',fontVariant:['tabular-nums']}}>{cost.usd===null?'—':`≈ ${usd(cost.usd)}`}</Text>
-      {!!costNote(cost,fmt)&&<Text style={muted}>{costNote(cost,fmt)}</Text>}
+    {any&&<View style={block}>
+      <View accessibilityLabel={`今日花费约 ${cost.usd===null?'暂无价格':usd(cost.usd)}`} style={{flexDirection:'row',alignItems:'baseline',gap:8}}><Text style={{color:p.ink,...type.body,flex:1}}>今日花费</Text><Text style={{color:p.ink,fontSize:18,lineHeight:24,fontWeight:'500'}}>{cost.usd===null?'—':`≈ ${usd(cost.usd)}`}</Text></View>
+      <Text style={muted}>{fmt(today)} tokens · 按 LiteLLM 公开价估算{costNote(cost,fmt)?`；${costNote(cost,fmt)}`:''}</Text>
     </View>}
-    <View style={{gap:6}}>{devices.map(d=>{const ready=d.status==='ready'&&!!d.live;return <View key={d.id} accessibilityLabel={`${d.label}：${state[d.status]}${ready?`，${fmt(d.live!.now.outputPerSec)} tok/s`:''}`} style={{flexDirection:'row',alignItems:'center',gap:8}}>
-      <View style={{width:7,height:7,borderRadius:4,backgroundColor:ready?c.statusSuccess:d.status==='loading'?c.statusWarning:c.border}}/>
-      <Text numberOfLines={1} style={{flex:1,color:c.foreground,fontSize:12}}>{d.label}</Text>
-      <Text style={{color:ready?c.foreground:c.foregroundMuted,fontSize:11,fontVariant:['tabular-nums']}}>{ready?`${fmt(d.live!.now.outputPerSec)} tok/s`:state[d.status]}</Text>
-    </View>;})}</View>
-    {!!agents.length&&<View style={{gap:4,borderTopWidth:1,borderTopColor:c.border,paddingTop:10}}><Text style={muted}>输出最快的会话</Text>{agents.map(a=><View key={`${a.host}:${a.sessionId}`} style={{flexDirection:'row',gap:8}}><Text numberOfLines={1} style={{flex:1,color:c.foreground,fontSize:12}}>{streamName(a)}</Text><Text style={{color:c.foregroundMuted,fontSize:11,fontVariant:['tabular-nums']}}>{fmt(a.outputPerSec)} tok/s</Text></View>)}</View>}
-    <Pressable accessibilityRole="button" accessibilityLabel="打开个人工作台" onPress={()=>{close();openScreen({screenId:'workbench'});}} style={({pressed})=>({alignSelf:'flex-start',paddingHorizontal:12,paddingVertical:7,borderRadius:8,backgroundColor:c.accent,opacity:pressed?.75:1})}><Text style={{color:c.accentForeground,fontSize:12,fontWeight:'600'}}>打开个人工作台</Text></Pressable>
+    <View style={block}>{devices.map(d=>{const ready=d.status==='ready'&&!!d.live,value=ready?`${fmt(d.live!.now.outputPerSec)} tok/s`:state[d.status];return line(d.id,ready?tone('accepted',p).mark:d.status==='loading'?tone('decision',p).mark:p.faint,d.label,value,`${d.label}：${state[d.status]}${ready?`，${value}`:''}`);})}</View>
+    {!!agents.length&&<View style={block}><Text style={muted}>输出最快的会话</Text>{agents.map(a=>line(`${a.host}:${a.sessionId}`,undefined,streamName(a),`${fmt(a.outputPerSec)} tok/s`))}</View>}
+    <View style={block}><Button label="打开个人工作台" trailing="right" onPress={()=>{close();openScreen({screenId:'workbench'});}} p={p} kind="primary"/></View>
   </View>;
 }

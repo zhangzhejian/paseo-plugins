@@ -1,3 +1,4 @@
+import {prodPreview} from './prod';
 import {emptyPreferences} from '../shared/views';
 let preferences=emptyPreferences();
 import {tokenSnapshot,tokenLive} from './token-fixtures';
@@ -12,7 +13,30 @@ const records=new Map<string,{version:number;annotation:ReturnType<typeof emptyA
 const raw=(hostId:string)=>({id:'same-id',title:titles[hostId],cwd:'/repo',provider:'codex',status:'idle',updatedAt:'2026-11-30T01:00:00Z',lastUserMessageAt:'2026-11-30T00:00:00Z',attentionReason:'finished'});
 function task(o:Observation):Task{const revision=o.hostId+'-round-1',record=records.get(JSON.stringify([o.hostId,o.id]))??{version:0,annotation:emptyAnnotation()};return {...o,revision,...record,...classify({...o,accepted:record.annotation.accepted}),summary:footer(o.reply)?.summary||''};}
 function observation(hostId:string):Observation{const a=raw(hostId);return {hostId,hostLabel:hosts.find(h=>h.serverId===hostId)!.label,id:a.id,title:a.title,workspace:a.cwd,provider:a.provider,status:a.status,updatedAt:a.updatedAt,lastUserMessageAt:a.lastUserMessageAt,permission:false,error:false,background:false,reply:'【已完成】测试交付：尚未上线',source:'same-id · seq 2',warning:''};}
+let external=[
+ {id:'gh:demo/sample#42',title:'生产验收 · 导出报表',source:'GitHub',project:'demo/sample',url:'https://github.com/demo/sample/issues/42',tags:['生产验收','验收：缺陷复验'],due:'',revision:'2026-12-18T01:00:00Z'},
+ {id:'fs:demo',title:'[等外部] sample：核对 #42 的导出结果',source:'飞书',project:'sample',url:'https://applink.feishu.cn/client/todo/detail?guid=demo',tags:['等外部'],created:'2026-10-20T00:00:00Z',due:'2026-11-01T00:00:00Z',revision:'2'},
+ {id:'fs:optional',title:'[可选] sample：整理笔记',source:'飞书',project:'sample',url:'https://applink.feishu.cn/client/todo/detail?guid=optional',tags:['可选'],due:'',revision:'3'}
+];
+if(new URLSearchParams(location.search).has('desk')){
+ const samples=['核对新用户的课程领取流程','学习报告导出格式复验','检查结算单中的试用额度','核对多设备会话状态','补充移动端布局截图','生产环境订单状态回归','核查课程进度同步：学员切换设备后，列表、详情和导出表三处的完成状态与更新时间应当一致，断网重连后不重复计数','检查通知的送达时间','复查归档后的会话入口','课程详情页兼容性验收','确认验收记录可追溯','检查续费提醒展示'];
+ samples.forEach((title,n)=>{const repo=['studio','reader','sample'][n%3];external.push({id:'gh:demo/'+repo+'#'+(100+n),title,source:'GitHub',project:'demo/'+repo,url:'https://github.com/demo/'+repo+'/issues/'+(100+n),tags:['生产验收',...([1,5].includes(n)?['验收：缺陷复验']:n===4?['验收：补证据']:n===7?['验收：观察中']:[])],due:'',revision:'2026-12-20T02:00:00Z'})});
+}
+let plans:any[]=[];
+const reviews:unknown[]=[];
+const synced={busy:false,error:'',at:Date.now()};
 const rpc:Record<string,(input:any)=>Promise<any>>={
+ 'workbench.reply.read':async()=>null,
+ 'workbench.reply.claim':async()=>({messageId:'preview-dispatch'}),
+ 'workbench.reply.sent':async()=>({state:'sent'}),
+ 'inbox.plans':async input=>plans.slice(input.offset,input.offset+10),
+ 'inbox.arrange':async input=>{plans=plans.filter(x=>!input.ids.includes(x.id));if(input.kind!=='恢复')plans.push(...input.ids.map((id:string)=>({id,kind:input.kind,until:input.until})));return true},
+ 'workbench.prod.read':prodPreview,
+ 'workbench.daily.read':async({kind}:{kind:string})=>({at:Date.now(),busy:false,error:'',rows:[0,1,2,3,4,6].map(i=>({day:new Date(Date.now()+28800000-i*86400000).toISOString().slice(0,10),state:kind==='nightly'?i===3?'attention':'ok':i===0||i===4?'attention':i===6?'pending':'ok',detail:kind==='review'?'审查完成 · 修复完成 · 验收'+(i===0||i===4?'部分完成':'完成'):kind==='patrol'?i===0||i===4?'9/10 项通过 · 评审完成 · 虚拟学员停止尝试':'10/10 项通过 · 评审完成':i===3?'05:48 · 定时 · 接口失败 · 页面通过':'05:48 · 定时 · 接口通过 · 页面通过',...(kind==='nightly'?{url:'https://github.com/botlearn-ai/botlearn-course/actions/runs/'+(1000-i)}:{})}))}),
+ 'inbox.read':async()=>({items:external,more:false,generation:0,github:synced,lark:synced}),
+ 'inbox.finish':async input=>{external=external.filter(x=>x.id!==input.id);return {done:true}},
+ 'inbox.review':async input=>{const r={...external.find(x=>x.id===input.id),...input,at:new Date().toISOString()};reviews.unshift(r);return r},
+ 'inbox.history':async input=>reviews.slice(input.offset,input.offset+3),
  'workbench.preferences.read':async()=>preferences,
  'workbench.preferences.write':async input=>{if(input.version!==preferences.version)throw Error('视图冲突');preferences={...input,version:input.version+1};return preferences;},
  'workbench.tokens.snapshot':async input=>{const ms=Number(new URLSearchParams(location.search).get('tokenDelay')??0);if(ms)await new Promise(r=>setTimeout(r,ms));return tokenSnapshot('local',input.range);},
@@ -26,7 +50,7 @@ const rpc:Record<string,(input:any)=>Promise<any>>={
 export function useRpc(contract:{name:string}){return rpc[contract.name];}
 export function useHosts(){const [list,setList]=useState(hosts);useEffect(()=>{const update=(e:Event)=>{const {hostId,status}=(e as CustomEvent).detail;const h=hosts.find(h=>h.serverId===hostId);if(h)h.status=status;setList(hosts.map(h=>({...h})));};window.addEventListener('workbench:host-status',update);return()=>window.removeEventListener('workbench:host-status',update);},[]);return list;}
 export function useSubscription(){return {status:'live' as const};}
-export function getPaseoClient(hostId:string){if(hosts.find(h=>h.serverId===hostId)?.status!=='online')throw Error('主机离线');const a=raw(hostId);return {agents:{list:async(input:any)=>{if(hostId==='remote-a')await new Promise(r=>setTimeout(r,900));return {entries:[{agent:a}],pageInfo:{hasMore:false},...(input.subscribe?{subscription:{subscribe:()=>()=>{},release:async()=>{}}}:{})};},ref:()=>({refresh:async()=>({agent:a}),timeline:{refetch:async()=>{const counters=((window as any).__timelineReads??={});counters[hostId]=(counters[hostId]??0)+1;return {entries:[{seqStart:2,seqEnd:2,timestamp:a.updatedAt,item:{type:'assistant_message',text:observation(hostId).reply}}]};}}})}};}
+export function getPaseoClient(hostId:string){if(hosts.find(h=>h.serverId===hostId)?.status!=='online')throw Error('主机离线');const a=raw(hostId);return {agents:{list:async(input:any)=>{if(hostId==='remote-a')await new Promise(r=>setTimeout(r,900));return {entries:[{agent:a}],pageInfo:{hasMore:false},...(input.subscribe?{subscription:{subscribe:()=>()=>{},release:async()=>{}}}:{})};},ref:()=>({send:async(text:string)=>{(window as any).__dispatch=text},refresh:async()=>({agent:a}),timeline:{refetch:async()=>{const counters=((window as any).__timelineReads??={});counters[hostId]=(counters[hostId]??0)+1;return {entries:[{seqStart:2,seqEnd:2,timestamp:a.updatedAt,item:{type:'assistant_message',text:observation(hostId).reply}}]};}}})}};}
 export async function openExternalUrl(){}
 
 const removeRemoteToken=registerCollector('remote-a',{snapshot:async input=>tokenSnapshot('remote-a',input.range),live:async input=>tokenLive('remote-a',input.windowMinutes)});

@@ -39,3 +39,92 @@ test('远程上下文跟随来源主机；同 ID 不混入另一设备目标',()
  const make=(goal:string)=>{const agent={id:'same-id',title:'任务',cwd:'/repo',provider:'codex',status:'idle',updatedAt:o.updatedAt,lastUserMessageAt:o.lastUserMessageAt};const entries=[{seqStart:1,timestamp:o.lastUserMessageAt!,item:{type:'user_message',text:goal}},{seqStart:2,timestamp:o.updatedAt,item:{type:'assistant_message',text:'需要决定：是否继续？\n【需要你决定】是否继续？'}}];return {agents:{ref:()=>({refresh:async()=>({agent}),timeline:{refetch:async()=>({entries,epoch:'e',hasOlder:false})}})}} as unknown as PluginHandlerContext['paseo'];};
  const reader=new RemoteReader(value=>records.read(value));const a=await reader.detail(make('修改课程练习界面'),{id:'a',label:'A'},'same-id'),b=await reader.detail(make('修改工作台标签筛选'),{id:'b',label:'B'},'same-id');assert.equal(a.decisionContext?.original?.text,'修改课程练习界面');assert.equal(b.decisionContext?.original?.text,'修改工作台标签筛选');assert.notEqual(a.revision,b.revision);
 }));
+
+function pageOf(count:number){
+ const entries=Array.from({length:count},(_,i)=>({agent:{id:String(i),title:'任务',cwd:'/repo',provider:'codex',status:'idle',updatedAt:o.updatedAt,lastUserMessageAt:o.lastUserMessageAt}}));
+ return {agents:{list:async()=>({entries,pageInfo:{hasMore:false}}),ref:()=>({timeline:{refetch:async()=>({entries:[]})}})}} as unknown as PluginHandlerContext['paseo'];
+}
+const hydrated=(value:Observation):Task=>({...value,bucket:'review',reason:'核查',summary:'结果',reply:'仅供详情',annotation:emptyAnnotation(),version:0,revision:'r'});
+const settle=()=>new Promise<void>(resolve=>setImmediate(resolve));
+test('60 条远端会话快速返回，只发布首条进度和完整结果，完成后不补发',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const progress:Board[]=[];
+ const board=await new RemoteReader(async value=>hydrated(value)).board(pageOf(60),{id:'a',label:'A'},()=>false,b=>progress.push(b));
+ t.mock.timers.tick(1000);
+ assert.deepEqual(progress.map(p=>p.tasks.length),[1]);
+ assert.equal(progress[0].truncated,true);
+ assert.equal(board.truncated,false);
+ assert.equal(board.tasks.length,60);
+ assert.equal(new Set(board.tasks.map(item=>item.id)).size,60);
+ assert.ok([...progress[0].tasks,...board.tasks].every(item=>item.reply===''&&!item.decisionContext));
+});
+test('远端进度按主机合并，慢任务等待期间仍显示最新进度，取消后不更新',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let finish!:()=>void,cancel=false;
+ const wait=new Promise<void>(resolve=>finish=resolve);
+ const reader=new RemoteReader(async value=>{if(value.id==='3')await wait;return hydrated(value);});
+ const progress:Board[]=[];
+ const read=(id:string)=>reader.board(pageOf(4),{id,label:id},()=>id==='a'&&cancel,b=>progress.push(b));
+ const a=read('a'),b=read('b');
+ await settle();
+ assert.deepEqual(progress.map(p=>p.tasks.length),[1,1]);
+ cancel=true;
+ t.mock.timers.tick(100);
+ assert.deepEqual(progress.map(p=>p.tasks.length),[1,1,3]);
+ assert.ok(progress[2].tasks.every(item=>item.hostId==='b'));
+ finish();
+ await assert.rejects(a,/取消/);
+ assert.equal((await b).tasks.length,4);
+ t.mock.timers.tick(500);
+ assert.equal(progress.length,3);
+});
+test('最后一条读取失败时先交付其余三条，保留原始错误，取消后不补发',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const scenario of ['failed','cancelled','callback-error']){
+  let cancel=false;
+  const failure=Error('最后一条失败');
+  const reader=new RemoteReader(async value=>{
+   if(value.id==='3'){await settle();cancel=scenario==='cancelled';throw failure;}
+   return hydrated(value);
+  });
+  const progress:Board[]=[];
+  await assert.rejects(reader.board(pageOf(4),{id:'a',label:'A'},()=>cancel,b=>{
+   progress.push(b);
+   if(scenario==='callback-error'&&progress.length===2)throw Error('更新失败');
+  }),error=>error===failure);
+  assert.deepEqual(progress.map(p=>p.tasks.length),cancel?[1]:[1,3]);
+  if(!cancel){
+   assert.equal(progress[1].truncated,true);
+   assert.match(progress[1].warning,/中断：3\/4/);
+  }
+  t.mock.timers.tick(500);
+  assert.equal(progress.length,cancel?1:2);
+ }
+});
+test('进度回调自身抛错时不重复发布',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const reader=new RemoteReader(async value=>hydrated(value));
+ let calls=0;
+ await assert.rejects(reader.board(pageOf(4),{id:'a',label:'A'},()=>false,()=>{
+  calls++;throw Error('更新失败');
+ }),/更新失败/);
+ t.mock.timers.tick(500);
+ assert.equal(calls,1);
+});
+test('远端读取失败时补发已成功的进度一次，迟到结果不再发布',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let finish!:()=>void;
+ const wait=new Promise<void>(resolve=>finish=resolve);
+ const reader=new RemoteReader(async value=>{
+  if(value.id==='2'){await settle();throw Error('主机读取失败');}
+  if(value.id==='3')await wait;
+  return hydrated(value);
+ });
+ const progress:number[]=[];
+ await assert.rejects(reader.board(pageOf(4),{id:'a',label:'A'},()=>false,b=>progress.push(b.tasks.length)),/主机读取失败/);
+ assert.deepEqual(progress,[1,2]);
+ finish();
+ await settle();
+ t.mock.timers.tick(500);
+ assert.deepEqual(progress,[1,2]);
+});

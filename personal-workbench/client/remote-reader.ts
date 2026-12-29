@@ -38,11 +38,53 @@ export class RemoteReader {
  async detail(api:Api,host:{id:string;label:string},id:string){const observation=await this.observation(api,host,id);const task=await this.hydrate({...observation,decisionContext:undefined});return {...task,decisionContext:observation.decisionContext};}
  async board(api:Api,host:{id:string;label:string},cancelled:()=>boolean=()=>false,onProgress?:(board:Board)=>void):Promise<Board>{
   const page=await bounded(api.agents.list({filter:{includeArchived:false},sort:[{key:'updated_at',direction:'desc'}],page:{limit:60},timeout:10000}));
-  let index=0,failed=false;const tasks:Task[]=[],deadline=Date.now()+25000;
-  try{await Promise.all(Array.from({length:4},async()=>{while(index<page.entries.length&&!cancelled()&&!failed&&Date.now()<deadline){const agent=page.entries[index++].agent;const observation=await this.observe(api,host,agent);if(cancelled()||failed)return;tasks.push(await bounded(this.hydrate({...observation,decisionContext:undefined})));if(!cancelled()&&!failed)onProgress?.({tasks:tasks.map(t=>({...t,decisionContext:undefined,reply:''})),fetchedAt:new Date().toISOString(),truncated:true,warning:`正在读取会话：${tasks.length}/${page.entries.length}，已读到的任务先显示`});}}));}catch(error){failed=true;throw error;}
+  const tasks:Task[]=[],deadline=Date.now()+25000;
+  let index=0,stopped=false,pending:ReturnType<typeof setTimeout>|undefined;
+  const snapshot=()=>tasks.map(t=>({...t,decisionContext:undefined,reply:''}));
+  const publish=(interrupted=false)=>{
+   clearTimeout(pending);
+   pending=undefined;
+   if(stopped||cancelled())return;
+   const status=interrupted?'会话读取中断':'正在读取会话';
+   try{
+    onProgress?.({tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated:true,warning:`${status}：${tasks.length}/${page.entries.length}，已读到的任务先显示`});
+   }catch(error){
+    stopped=true;
+    throw error;
+   }
+  };
+  // 每次读取独立合并进度。首条立即显示，其余最多等 100ms，最后由调用方直接展示完整结果。
+  const worker=async(reportError:(error:unknown)=>void)=>{
+   while(index<page.entries.length&&!cancelled()&&!stopped&&Date.now()<deadline){
+    const observation=await this.observe(api,host,page.entries[index++].agent);
+    if(cancelled()||stopped)return;
+    const task=await bounded(this.hydrate({...observation,decisionContext:undefined}));
+    if(cancelled()||stopped)return;
+    tasks.push(task);
+    if(!onProgress||pending!==undefined)continue;
+    if(tasks.length===1)publish();
+    else if(tasks.length<page.entries.length)pending=setTimeout(()=>{
+     try{publish();}catch(error){reportError(error);}
+    },100);
+   }
+  };
+  try{
+   await new Promise<void>((resolve,reject)=>{
+    Promise.all(Array.from({length:4},()=>worker(reject))).then(()=>resolve(),reject);
+   });
+  }catch(error){
+   // 失败时没有最终列表接管进度，先保留已完成的任务。回调本身失败不能掩盖读取错误。
+   if(pending!==undefined){
+    try{publish(true);}catch{/* 保留原始错误 */}
+   }
+   throw error;
+  }finally{
+   stopped=true;
+   clearTimeout(pending);
+  }
   if(cancelled())throw new Error('主机读取已取消');
   const truncated=page.pageInfo.hasMore||tasks.length<page.entries.length;
   tasks.sort((a,b)=>buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
-  return {tasks:tasks.map(t=>({...t,decisionContext:undefined,reply:''})),fetchedAt:new Date().toISOString(),truncated,warning:truncated?'仅展示本次已读取的最近会话（最多 60 个）；后续同步继续补齐':''};
+  return {tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated,warning:truncated?'仅展示本次已读取的最近会话（最多 60 个）；后续同步继续补齐':''};
  }
 }

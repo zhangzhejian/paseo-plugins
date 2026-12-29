@@ -2,43 +2,78 @@ import {chromium,expect} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
 if(!process.env.WORKBENCH_CDP)throw Error('先申请 browser-lease');
 const browser=await chromium.connectOverCDP(process.env.WORKBENCH_CDP),page=await browser.contexts()[0].newPage(),checks=[],errors=[];
-page.on('pageerror',e=>errors.push(e.message));
+page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));
 const base=process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5193',out=process.env.WORKBENCH_ARTIFACTS||'artifacts/home';await mkdir(out,{recursive:true});
 const b=name=>page.getByRole('button',{name,exact:true}),cards=()=>page.getByRole('button',{name:/^查看任务：/}),tab=name=>page.getByRole('tab',{name,exact:true});
+const deck=page.getByTestId('cockpit'),hero=page.getByTestId('cockpit-hero'),matrix=page.getByTestId('matrix-hero');
+const fits=(name)=>expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),name).toBeLessThanOrEqual(0);
+const counter=(name,count)=>deck.getByRole('button',{name:`${name} ${count}`,exact:true});// 侧栏里有同名的状态行
+const home=async()=>{const reset=b('重置全部筛选');if(await reset.count())await reset.click();await tab('指挥舱视图').click();await expect(deck).toBeVisible();};
 try{
- // 首页：正式插件每次打开都进入融合版任务指挥台；只有「首页」「列表」两个视图
- await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?busy&home');await expect(page.getByRole('heading',{name:'指挥舱',exact:true})).toBeVisible();await expect(page.getByTestId('design-fusion')).toBeVisible();
- await expect(page.getByRole('tab',{name:/视图$/})).toHaveCount(3);await expect(tab('队列视图')).toBeVisible();for(const gone of ['仪表盘视图','指挥中心视图','风格对比视图'])await expect(tab(gone)).toHaveCount(0);checks.push('队列、指挥舱、列表三个视图');
- await tab('列表视图').click();await expect(cards().first()).toBeVisible();await page.reload();await expect(page.getByRole('heading',{name:'指挥舱',exact:true})).toBeVisible();checks.push('带 home 参数重开回到指挥舱');
- await page.screenshot({path:`${out}/home.png`,fullPage:true});
- for(const width of [320,390,768]){await page.setViewportSize({width,height:900});if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error(`首页 ${width}px 横向溢出`);}checks.push('320/390/768px 无横向溢出');
+ await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?busy&home&dark');await expect(page.getByRole('heading',{name:'指挥舱',exact:true})).toBeVisible();await expect(deck).toBeVisible();
+ await expect(page.getByRole('tab',{name:/视图$/})).toHaveCount(3);for(const gone of ['仪表盘视图','指挥中心视图','风格对比视图'])await expect(tab(gone)).toHaveCount(0);checks.push('队列、指挥舱、列表三个视图');
+ await tab('列表视图').click();await expect(cards().first()).toBeVisible();await page.reload();await expect(deck).toBeVisible();checks.push('带 home 参数重开回到指挥舱');
+ await page.screenshot({path:`${out}/home.png`});
+ for(const width of [320,390,768]){await page.setViewportSize({width,height:900});await fits(`指挥舱 ${width}px 横向溢出`);}checks.push('320/390/768px 无横向溢出');
  await page.setViewportSize({width:1440,height:1100});
- await page.getByRole('button',{name:/^设计预览打开任务：/}).first().click();await expect(cards().first()).toBeVisible();await expect(b('下一条')).toBeVisible();checks.push('首页打开任务进入列表详情');
- await tab('指挥舱视图').click();await b('设计预览需要你处理 12').click();await expect(cards()).toHaveCount(12);checks.push('首页指标跳转到对应列表');
- await b('重置全部筛选').click();await tab('指挥舱视图').click();await page.getByRole('textbox',{name:'搜索任务',exact:true}).fill('no-match-home-20261204');
- await expect(b('设计预览需要你处理 0')).toBeVisible();await expect(page.getByTestId('design-fusion')).not.toContainText('NaN');checks.push('空任务范围显示零值，无无效数值');
+
+ // 点阵屏的色块数量必须等于未验收会话数。1440px 宽时每个会话占 2×2 个灯珠，按状态色逐格数。
+ const blocks=()=>matrix.evaluate(box=>{
+  const pitch=8,colors={needs:[226,131,45],review:[55,175,144],running:[74,156,241],other:[147,153,162]},count={needs:0,review:0,running:0,other:0};
+  for(const canvas of box.querySelectorAll(':scope > canvas')){
+   const ratio=canvas.width/parseFloat(canvas.style.width),{data,width,height}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+   for(let y=pitch/2;y*ratio<height;y+=pitch)for(let x=pitch/2;x*ratio<width;x+=pitch){
+    const i=(Math.floor(y*ratio)*width+Math.floor(x*ratio))*4;if(data[i+3]<200)continue;
+    for(const [key,rgb] of Object.entries(colors))if(rgb.every((c,n)=>Math.abs(c-data[i+n])<5))count[key]++;
+   }
+  }
+  return Object.fromEntries(Object.entries(count).map(([k,n])=>[k,n/4]));
+ });
+ await expect.poll(blocks).toEqual({needs:12,review:12,running:6,other:3});
+ await expect(matrix).toHaveAttribute('aria-label',/需要你 12，等你验收 12，正在推进 6，待梳理 3，共 33 个会话未验收/);checks.push('点阵屏的色块与 33 个未验收会话一一对应');
+ // 悬停说明是哪个会话，点击打开它。提示框要盖住下方内容：临时允许命中，看框内各点最上层是不是它自己。
+ const hover=async area=>{
+  const box=await area.boundingBox();
+  for(let x=box.x+box.width-6;x>box.x+box.width*.3;x-=8){await page.mouse.move(x,box.y+box.height-28);if(await page.getByTestId('matrix-tip').count())break;}
+  return page.getByTestId('matrix-tip').evaluate(tip=>{tip.style.pointerEvents='auto';const r=tip.getBoundingClientRect(),top=[.1,.5,.9].every(x=>[.15,.85].every(y=>tip.contains(document.elementFromPoint(r.left+r.width*x,r.top+r.height*y))));tip.style.pointerEvents='none';return {text:tip.innerText,top};});
+ };
+ const strip=page.getByTestId('matrix-strip');await tab('队列视图').click();const small=await hover(strip);expect(small.text).toMatch(/前|刚刚/);expect(small.top,'队列点阵的提示框被下方内容盖住').toBe(true);
+ await tab('指挥舱视图').click();const large=await hover(matrix);expect(large.text).toMatch(/前|刚刚/);expect(large.top,'指挥舱点阵的提示框被下方内容盖住').toBe(true);
+ // 停在色块上时别的会话有更新、点阵重画，提示框仍说同一个会话。
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'busy-5',patch:{updatedAt:new Date(Date.now()-10*864e5).toISOString()}}})));
+ await page.waitForTimeout(200);expect(await page.getByTestId('matrix-tip').allInnerTexts(),'数据刷新后提示框消失').toEqual([large.text]);
+ await page.mouse.down();await page.mouse.up();await expect(page.getByTestId('task-detail')).toBeVisible();checks.push('点阵屏悬停显示会话且不被遮挡，数据刷新后仍在，点击打开详情');
+
+ await home();await page.getByRole('button',{name:/^打开任务：/}).first().click();await expect(cards().first()).toBeVisible();await expect(b('下一条')).toBeVisible();checks.push('指挥舱打开任务进入列表详情');
+ for(const [name,count] of [['需要你',12],['等你验收',12],['正在推进',6],['待梳理',3]]){await home();await counter(name,count).click();await expect(cards()).toHaveCount(count);}checks.push('四个数字各自进入数量一致的列表');
+ await home();const project=page.getByTestId('cockpit-project').first(),size=Number((await project.innerText()).trim().split(/\s+/).at(-1));await project.click();await expect(cards()).toHaveCount(size);
+ await home();await expect(page.getByRole('button',{name:/^设备：/})).toHaveCount(3);await page.getByRole('button',{name:/^设备：/}).nth(1).click();await expect(b('Ouraca的Mac Mini · 在线')).toHaveAttribute('aria-pressed','true');checks.push('项目和设备进入对应范围');
+ await home();await page.setViewportSize({width:820,height:900});await counter('需要你',12).click();await expect(cards()).toHaveCount(12);await expect(b('关闭详情')).toHaveCount(0);checks.push('宽屏打开过详情后，缩窄指挥舱仍能通过数字进入对应列表');
+ await page.setViewportSize({width:1440,height:1100});await home();
+ await page.getByRole('textbox',{name:'搜索任务',exact:true}).fill('no-match-home-20261204');await expect(counter('需要你',0)).toBeVisible();await expect(deck).not.toContainText('NaN');await expect(page.getByText('目前没有任务需要你介入。')).toBeVisible();await expect.poll(blocks).toEqual({needs:0,review:0,running:0,other:0});checks.push('空任务范围显示零值，无无效数值');
  await page.getByRole('textbox',{name:'搜索任务',exact:true}).fill('');
- // 指挥舱动效：运行、暂停后画面静止、恢复、系统减少动态效果
- await page.emulateMedia({reducedMotion:'no-preference'});
- const fusion=page.getByTestId('design-fusion'),core=page.locator('.ck-core');
- const animated=()=>fusion.evaluate(el=>[...el.querySelectorAll('*')].filter(e=>getComputedStyle(e).animationName!=='none').length);
- const stars=()=>page.locator('.ck-stars').getAttribute('data-running');
- // 间隔 0.4 秒截两次核心区域，统计变化的像素数。3D 图层的栅格化会有个位数像素抖动，所以静止阈值取 100。
- const changed=async()=>{const shots=[await core.screenshot()];await page.waitForTimeout(400);shots.push(await core.screenshot());return page.evaluate(async urls=>{const [a,b]=await Promise.all(urls.map(async url=>{const image=new Image();image.src=url;await image.decode();const g=Object.assign(document.createElement('canvas'),{width:image.width,height:image.height}).getContext('2d');g.drawImage(image,0,0);return g.getImageData(0,0,image.width,image.height).data;}));let n=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>24)n++;return n;},shots.map(x=>'data:image/png;base64,'+x.toString('base64')));};
- const moving=async()=>await changed()>2000,still=async()=>await changed()<100;
- await expect(page.getByRole('button',{name:/^设计预览设备：/})).toHaveCount(3);await expect(page.locator('.ck-ticker span')).toHaveCount(24);checks.push('设备入口与待处理滚动队列来自真实任务');
- await expect.poll(animated).toBeGreaterThan(60);await expect.poll(stars).toBe('true');if(!await moving())throw Error('核心画面没有变化');
- await core.hover();await expect.poll(()=>page.locator('#gallery-fusion').evaluate(e=>e.style.getPropertyValue('--mx'))).not.toBe('');checks.push('鼠标聚光与核心倾斜可响应');
- const edges=page.locator('.ck-edge i');await expect(edges).toHaveCount(9);
- const edge=()=>edges.first().evaluate(e=>({bg:getComputedStyle(e).backgroundImage,transform:getComputedStyle(e).transform}));
- const before=await edge();await page.waitForTimeout(200);const after=await edge();if(before.bg!==after.bg||before.transform===after.transform)throw Error('边框应旋转固定渐变，不应重画渐变');checks.push('九处流光边框使用固定渐变和旋转变换');
- await page.waitForTimeout(1500);await page.screenshot({path:`${out}/fusion-running.png`});
- await b('暂停指挥舱动效').click();await expect.poll(animated).toBe(0);await expect.poll(stars).toBe('false');
- await page.waitForTimeout(600);// 等核心倾斜的 0.3 秒归位过渡结束
- if(!await still())throw Error('暂停后核心画面仍在变化');
- await b('开启指挥舱动效').click();await expect.poll(animated).toBeGreaterThan(60);await expect.poll(stars).toBe('true');checks.push('指挥舱动效：运行、暂停后画面静止、恢复');
- await page.emulateMedia({reducedMotion:'reduce'});await expect.poll(animated).toBe(0);await expect.poll(stars).toBe('false');await page.waitForTimeout(600);if(!await still())throw Error('减少动态效果时画面仍在变化');await page.emulateMedia({reducedMotion:'no-preference'});checks.push('系统减少动态效果时全部动效停止');
+
+ // 动效：运行、暂停后画面静止、恢复、系统减少动态效果、滚出屏幕即暂停。
+ await page.emulateMedia({reducedMotion:'no-preference'});await page.mouse.move(2,2);
+ const running=node=>node.evaluate(el=>el.getAnimations({subtree:true}).filter(a=>a.playState==='running').length);
+ const changed=async()=>{const shots=[await hero.screenshot()];await page.waitForTimeout(400);shots.push(await hero.screenshot());return page.evaluate(async urls=>{const [a,b]=await Promise.all(urls.map(async url=>{const image=new Image();image.src=url;await image.decode();const g=Object.assign(document.createElement('canvas'),{width:image.width,height:image.height}).getContext('2d');g.drawImage(image,0,0);return g.getImageData(0,0,image.width,image.height).data;}));let n=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>24)n++;return n;},shots.map(x=>'data:image/png;base64,'+x.toString('base64')));};
+ const still=async name=>{await page.waitForTimeout(500);const n=await changed();if(n>0)throw Error(`${name}后画面仍有 ${n} 个像素在变化`);};
+ await expect.poll(()=>running(matrix)).toBe(3);if(!await changed())throw Error('点阵屏没有动效');
+ await b('暂停指挥舱动效').click();await expect.poll(()=>running(deck)).toBe(0);await still('暂停');
+ await b('开启指挥舱动效').click();await expect.poll(()=>running(matrix)).toBe(3);
+ await page.emulateMedia({reducedMotion:'reduce'});await expect.poll(()=>running(deck)).toBe(0);await still('系统减少动态效果');await page.emulateMedia({reducedMotion:'no-preference'});await expect.poll(()=>running(matrix)).toBe(3);checks.push('动效可运行、可暂停且静止、可恢复，并跟随系统减少动态效果');
+ await page.setViewportSize({width:1440,height:620});
+ const scroll=bottom=>page.getByTestId('workbench-main').evaluate((el,bottom)=>{if(el.scrollHeight<=el.clientHeight)throw Error('找不到可滚动的工作台');el.scrollTop=bottom?el.scrollHeight:0;},bottom);
+ await scroll(true);await expect(matrix).toHaveAttribute('data-off','');await expect.poll(()=>running(matrix)).toBe(0);
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'busy-28',patch:{title:'屏外刷新测试'}}})));
+ await scroll(false);await expect(matrix).not.toHaveAttribute('data-off','');await expect.poll(()=>running(matrix)).toBe(3);await expect(b('打开任务：屏外刷新测试')).toHaveCount(1);checks.push('滚出屏幕即暂停，滚回后恢复且显示最新标题');
+ await b('暂停指挥舱动效').click();await scroll(true);await scroll(false);await expect.poll(()=>running(deck)).toBe(0);await b('开启指挥舱动效').click();checks.push('手动暂停后滚出再滚回仍保持暂停');
+ await page.setViewportSize({width:1440,height:1100});
+
+ // 更换排序第一的任务，数量、项目及设备都不变，主按钮仍要打开最新的第一条。
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'busy-0',patch:{updatedAt:'2000-01-01T00:00:00.000Z',title:'最新队首测试'}}})));
+ await expect(page.getByRole('button',{name:/^打开任务：/}).first()).toHaveAccessibleName('打开任务：最新队首测试');await b('开始处理优先任务').click();await expect(page.getByRole('heading',{name:'最新队首测试',exact:true})).toBeVisible();checks.push('任务数量不变且优先级变化时，按钮打开当前第一条');
  // 侧栏底部：正式 FlowFooter + 多主机 SDK 模拟（两台有采集器，一台未接入）
- await page.setViewportSize({width:700,height:520});await page.goto(base+'/?footer');await expect(b('实时 30 tok/s')).toBeVisible();await b('实时 30 tok/s').click();await expect(page.getByLabel('输出 30 token 每秒',{exact:true})).toBeVisible();await expect(page.getByLabel('测试服务器：未接入',{exact:true})).toBeVisible();await expect(page.getByLabel('今日花费约 $12.50',{exact:true})).toBeVisible();await expect(page.getByText(/未计入 · 3,000 tokens 无单价$/)).toBeVisible();await b('打开个人工作台').click();await expect(page.getByText('已请求打开：workbench')).toBeVisible();await expect(page.getByTestId('footer-popover')).toHaveCount(0);checks.push('侧栏底部实时流速：合计、今日花费、未接入设备、浮层打开工作台');
+ await page.setViewportSize({width:700,height:520});await page.goto(base+'/?footer');await b('实时 30 tok/s').click();await expect(page.getByLabel('输出 30 token 每秒',{exact:true})).toBeVisible();await expect(page.getByLabel('测试服务器：未接入',{exact:true})).toBeVisible();await expect(page.getByLabel('今日花费约 $12.50',{exact:true})).toBeVisible();await expect(page.getByText(/未计入 · 3,000 tokens 无单价$/)).toBeVisible();await b('打开个人工作台').click();await expect(page.getByText('已请求打开：workbench')).toBeVisible();await expect(page.getByTestId('footer-popover')).toHaveCount(0);checks.push('侧栏底部实时流速：合计、今日花费、未接入设备、浮层打开工作台');
  if(errors.length)throw Error(errors.join('\n'));await writeFile(`${out}/checks.json`,JSON.stringify({passed:true,checks,pageErrors:errors},null,2));console.log(`${checks.length} home checks passed`);
 }finally{await page.close();await browser.close();}
