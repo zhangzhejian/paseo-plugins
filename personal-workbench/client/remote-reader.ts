@@ -1,9 +1,11 @@
 import {readDecisionContext} from '../shared/decision-context';
 import {WorkspaceReader} from '../shared/workspace';
 import {namesFromMessages} from '../shared/names';
-import type {PaseoApi} from '@getpaseo/client';
+import type {getPaseoClient} from '@getpaseo/plugin/client';
 import {observationSchema,type Observation} from '../shared/fleet';
 import {buckets,type Board,type Task} from '../shared/model';
+/** 从插件 SDK 取类型：Paseo 从 GitHub 安装插件时不装依赖，直接引用 @getpaseo/client 会编译失败。 */
+export type PaseoApi=ReturnType<typeof getPaseoClient>;
 type Api=PaseoApi;
 type Agent=Awaited<ReturnType<Api['agents']['list']>>['entries'][number]['agent'];
 export async function bounded<T>(work:Promise<T>,ms=12000):Promise<T>{let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('主机响应超时，请稍后重试')),ms);})]);}finally{if(timer)clearTimeout(timer);}}

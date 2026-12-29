@@ -1,4 +1,4 @@
-import type { PaseoApi } from '@getpaseo/client';
+import type { PaseoApi } from './remote-reader';
 import { bounded } from './remote-reader';
 type Config = Awaited<ReturnType<PaseoApi['config']['get']>>['config'];
 type Create = Parameters<PaseoApi['workspaces']['create']>[0];

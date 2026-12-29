@@ -1,12 +1,12 @@
-import {defineAgentTool,type PluginServerContext} from '@getpaseo/plugin/server';
+import {defineAgentTool,type PluginHandlerContext,type PluginServerContext} from '@getpaseo/plugin/server';
 import {defineSettings} from '@getpaseo/plugin';
 import {existsSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {z} from 'zod';
 import {HANDOFF_CONVENTION,WRAPUP_PROMPT,canArchiveAfter,handoffSchema,parseHandoff,type Handoff} from '../shared/handoff';
-import type {PaseoApi} from '@getpaseo/client';
 import {HandoffStore} from './handoff-store';
 import {findBinary,runFork,type ForkTarget} from './fork-card';
+type PaseoApi=PluginHandlerContext['paseo'];
 
 export const handoffSettings=defineSettings({id:'handoff',scope:'host',version:2,schema:z.object({
  inject:z.boolean().default(true).describe('给交互会话注入交接约定和 handoff 工具'),

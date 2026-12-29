@@ -95,8 +95,6 @@
 
 ## 交接卡与“在等你的事”（2026-12-08）
 
-设计与实测记录见 `docs/handoff-design/index.html`。
-
 - 交互会话每轮结束前，Agent 调用注入的 `handoff` 工具提交交接卡（`shared/handoff.ts`）。Stop 钩子 `bin/handoff-gate.py` 在没交卡时拦一次；仍不交，插件分叉原会话补写（`server/fork-card.ts`）。定时任务、子 Agent、后台会话不注入。
 - 首页先看“在等你的事”：待你决定、待你操作、未完成、超时未汇报，组内等得最久的排前面。可以放下的会话在「已交付」。
 - 详情优先显示交接卡（`client/handoff-card.tsx`）；没有卡或卡已过时（会话之后有新动作）时，回到按回复末尾状态行摘录。会话旁的“交接卡”面板（`addAgentPanel`）显示同一张卡。
@@ -534,7 +532,16 @@ npm run build:plugin
 
 安装会把源码注册为受信任插件，在 Paseo 中执行服务端代码并新增“个人工作台”入口。原观测台及数据保留。2026-11-30 已获用户授权并完成本机安装。
 
-在本插件目录执行：
+从 GitHub 安装和更新，不需要先装 npm 依赖（在 Paseo 0.23.0 上验证过）：
+
+```sh
+paseo plugin install git:zhangzhejian/paseo-plugins:personal-workbench
+paseo plugin update personal-workbench
+```
+
+首次安装或换安装来源后，要在 Paseo 的弹窗里点一次「允许」。`client/`、`server/` 和 `shared/` 只能引用 `@getpaseo/plugin`、React 和 zod 这类 Paseo 自带的包，类型引用也一样，否则从 GitHub 安装时编译失败。
+
+开发时从本地目录安装，在本插件目录执行：
 
 ```sh
 /Applications/Paseo.app/Contents/Resources/bin/paseo plugin install "$PWD"
