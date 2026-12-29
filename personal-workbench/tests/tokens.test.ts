@@ -1,6 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';import {join} from 'node:path';import {tmpdir} from 'node:os';
 import {TokenStore} from '../server/vendor/token-core.js';
+import {registerTokens} from '../server/tokens';
 import {snapshotSchema,summarize,total,combineLive,streamName} from '../shared/tokens';
 import {registerCollector,collectorFor} from '../client/token-bridge';
 import {tokenSnapshot,tokenLive} from '../preview/token-fixtures';
@@ -20,4 +21,26 @@ test('到达量独立按时间聚合，不混入计时曲线',()=>{const a=token
 test('实时会话优先显示标题，缺标题时显示来源和短 ID',()=>{
   assert.equal(streamName({title:'修复登录页',source:'claude',sessionId:'01a23820-c90e-4f00'}),'修复登录页');
   assert.equal(streamName({title:null,source:'codex',sessionId:'01a23820-c90e-4f00'}),'Codex 会话 · 01a23820');
+});
+
+// Paseo 0.23 在请求返回后会收回请求里的接口；较早的版本没有 server.paseo，但请求里的接口一直有效。
+for(const host of ['新版','旧版'] as const)test(`${host} Paseo：请求返回后仍能读到会话标题`,async()=>{
+ const root=await mkdtemp(join(tmpdir(),'workbench-names-')),logs=join(root,'.codex','sessions','2026','01','01'),before=process.env.HOME,now=Date.now();
+ await mkdir(logs,{recursive:true});const usage={input_tokens:100,cached_input_tokens:40,output_tokens:20,reasoning_output_tokens:0,total_tokens:120};
+ await writeFile(join(logs,'rollout-named.jsonl'),[{type:'session_meta',payload:{id:'named',cwd:'/demo'}},{type:'turn_context',payload:{model:'demo-model'}},{type:'event_msg',timestamp:new Date(now-9000).toISOString(),payload:{type:'task_started'}},{type:'event_msg',timestamp:new Date(now-2000).toISOString(),payload:{type:'token_count',info:{last_token_usage:usage,total_token_usage:usage}}}].map(x=>JSON.stringify(x)).join('\n')+'\n');
+ const page={entries:[{agent:{id:'agent-1',provider:'codex',persistence:{provider:'codex',sessionId:'named'},title:'修复登录页',cwd:'/demo',createdAt:new Date(now).toISOString(),status:'idle',labels:{}},project:{projectKey:'demo',projectName:'demo'}}],pageInfo:{hasMore:false}};
+ const lasting={agents:{list:async()=>page},config:{get:async()=>({config:{providers:{}}})}},handlers=new Map<string,Function>();
+ const live=async()=>{
+  let end=()=>{};const ended=new Promise<never>((_,reject)=>{end=()=>reject(Error('请求已结束'));});ended.catch(()=>{});
+  const paseo=host==='旧版'?lasting:{agents:{list:()=>ended},config:{get:()=>ended}};
+  try{return await handlers.get('workbench.tokens.live')!({windowMinutes:30,utcOffsetMinutes:480},{paseo});}finally{end();}
+ };
+ const data=join(root,'home','plugin-data','personal-workbench');await mkdir(data,{recursive:true});await writeFile(join(data,'prices-v2.json'),JSON.stringify({at:now,table:{}})); // 有当天的价格表就不会联网下载
+ process.env.HOME=root;let close=async()=>{};
+ try{
+  close=registerTokens({handle:(rpc:{name:string},fn:Function)=>handlers.set(rpc.name,fn),...(host==='新版'?{paseo:lasting}:{})} as never,join(root,'home'));
+  let row:{title:string|null;agentId:string|null}|undefined;
+  for(let i=0;i<40&&!row?.title;i++){row=(await live()).agents[0];await new Promise(done=>setTimeout(done,50));}
+  assert.deepEqual([row?.title,row?.agentId],['修复登录页','agent-1']);
+ }finally{process.env.HOME=before;await close();await rm(root,{recursive:true,force:true});}
 });
