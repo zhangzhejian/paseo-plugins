@@ -12,3 +12,10 @@ test('重建读取器复用未变化回复，新状态重新读取；缓存不�
  await new RemoteReader(hydrate,cache).board(api,{id:'a',label:'A'});await new RemoteReader(hydrate,cache).board(api,{id:'a',label:'A'});assert.equal(calls,1);
  agent.updatedAt='2026-11-30T02:00:00Z';const reader=new RemoteReader(hydrate,cache);await reader.board(api,{id:'a',label:'A'});assert.equal(calls,2);await reader.detail(api,{id:'a',label:'A'},agent.id);assert.equal(calls,4); // 详情重新读取末尾，并按需读取开头目标。
 });
+test('切回同一安装主机恢复界面，其他主机不沿用该选择',()=>{
+ const ui=sessionCache('return-a').ui;
+ ui.pane=1;
+ ui.selection={key:'["remote","same-id"]',hostId:'remote',auto:false};
+ assert.deepEqual(sessionCache('return-b').ui,{pane:0,y:0});
+ assert.equal(sessionCache('return-a').ui,ui);
+});

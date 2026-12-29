@@ -1,3 +1,4 @@
+import type {ReturnState} from './session-cache';
 import type {ReplyApi} from './reply-api';
 import {Detail} from './detail';
 import {buildQueue,kindLabels,kindOf,kinds,type Kind} from '../shared/handoff-view';
@@ -17,10 +18,10 @@ import type {Board,Task} from '../shared/model';
 
 /** 四类会话各一页，互不重叠；「全部」是它们的总和。 */
 export type Tab=Kind|'all'|'home';
-export type BoardProps={liveTokens?:TokenSource;replyApi?:ReplyApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;release?:(tasks:Task[])=>Promise<void>;missingCards?:string[];preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
+export type BoardProps={ui?:ReturnState;liveTokens?:TokenSource;replyApi?:ReplyApi;board:Board|null;loading:boolean;error:string;palette:Palette;refresh:()=>void;detail?:(id:string,hostId?:string)=>Promise<Task>;openAgent:(id:string,hostId?:string)=>void;openLink:(url:string)=>void;release?:(tasks:Task[])=>Promise<void>;missingCards?:string[];preview?:boolean;syncState?:'live'|'connecting'|'fallback'|'paused'|'error';
   /** 打开工作台的这台设备：它的会话在清单里不写设备名。 */
   localHost?:string;
-  /** The plugin always starts on what is waiting for the user (the preview harness may start elsewhere). */
+  /** Explicit navigation takes precedence over the previous view. */
   initialTab?:Tab;
   /** 从别的页面跳来时要打开的会话，没写会话就打开 `tab`（默认「在等你」）；`at` 每次不同，同一个会话可以再次打开。 */
   focus?:{key?:string;tab?:Tab;at:number}};
@@ -32,7 +33,28 @@ function BoardContent(props:BoardProps){
   const detailRequest=useRef(0),currentDetail=useRef<Task|null>(null),root=useRef<View>(null),main=useRef<ScrollView>(null),search=useRef<TextInput>(null);
   const [detailError,setDetailError]=useState(''),[opening,setOpening]=useState(false);
   const [now,setNow]=useState(Date.now);useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
-  const [tab,setTab]=useState<Tab>(props.initialTab??props.focus?.tab??'needs'),[scope,setScope]=useState(everything),[filtersOpen,setFiltersOpen]=useState(false);
+  const {ui}=props;
+  const settling=loading||!!board?.hosts?.some(h=>h.status==='cached');
+  const [saved]=useState(()=>props.focus?undefined:ui&&{...ui});
+  const pending=useRef(saved?.selection);
+  const restoreY=useRef(saved?.y??0);
+  const [tab,setTab]=useState<Tab>(props.initialTab??props.focus?.tab??saved?.tab??'needs'),[scope,setScope]=useState(saved?.scope??everything),[filtersOpen,setFiltersOpen]=useState(saved?.filtersOpen??false);
+  useEffect(()=>{if(ui)Object.assign(ui,{tab,scope,filtersOpen});},[ui,tab,scope,filtersOpen]);
+  const resetScroll=()=>{
+    restoreY.current=0;
+    if(ui)ui.y=0;
+    main.current?.scrollTo({y:0,animated:false});
+  };
+  const viewport=useRef(0),content=useRef(0);
+  function restoreScroll(){
+    if(!restoreY.current||!viewport.current||!content.current)return;
+    const y=Math.min(restoreY.current,Math.max(0,content.current-viewport.current));
+    if(y===restoreY.current||!settling){
+      restoreY.current=0;
+      if(ui)ui.y=y;
+      main.current?.scrollTo({y,animated:false});
+    }
+  }
   const [selected,setSelected]=useState<Task|null>(null),[sent,setSent]=useState<ReadonlyMap<string,string>>(()=>new Map());
   const patch=(change:Partial<Scope>)=>setScope(s=>({...s,...change}));
   // Paseo 自己的侧栏会占去一部分窗口，所以按面板的实际宽度决定列表和详情是否并排。
@@ -57,7 +79,29 @@ function BoardContent(props:BoardProps){
   // 「上一条 / 下一条」和 J / K 跟随屏幕上看到的顺序。
   const order=groups.flatMap(g=>g.tasks);
   // The latest open request wins; an automatic pick is dropped if the window has narrowed meanwhile.
-  async function select(t:Task,auto=false){if(t.stale){setDetailError('数据尚未核实（缓存更新、离线或读取失败），同步成功后再打开详情');return;}const request=++openRequest.current;autoSelected.current=auto;setOpening(true);setDetailError('');try{const next=props.detail?await props.detail(t.id,t.hostId):t;if(request!==openRequest.current||auto&&!wideRef.current)return;currentDetail.current=next;setSelected(next);}catch(e){if(request===openRequest.current)setDetailError(String(e));}finally{if(request===openRequest.current)setOpening(false);}}
+  async function select(t:Task,auto=false){
+    if(t.stale){setDetailError('数据尚未核实（缓存更新、离线或读取失败），同步成功后再打开详情');return;}
+    pending.current=undefined;
+    const selection={key:taskKey(t),hostId:t.hostId,auto};
+    if(ui)ui.selection=selection;
+    const request=++openRequest.current;
+    autoSelected.current=auto;
+    setOpening(true);
+    setDetailError('');
+    try{
+      const next=props.detail?await props.detail(t.id,t.hostId):t;
+      if(request!==openRequest.current||auto&&!wideRef.current)return;
+      currentDetail.current=next;
+      setSelected(next);
+    }catch(e){
+      if(request!==openRequest.current)return;
+      // A later screen may have requested the very same task.
+      if(ui?.selection===selection)ui.selection=undefined;
+      setDetailError(String(e));
+    }finally{
+      if(request===openRequest.current)setOpening(false);
+    }
+  }
   const latestSelected=board?.tasks.find(t=>taskKey(t)=== (selected?taskKey(selected):null))??(selected?.hostId&&!hosts.some(h=>h.id===selected.hostId)?{...selected,stale:true}:undefined);
   useEffect(()=>{
     if(!selected||!latestSelected||latestSelected.stale||!props.detail)return;
@@ -73,19 +117,38 @@ function BoardContent(props:BoardProps){
   const tried=useRef(''),autoSelected=useRef(false);
   const head=order.find(t=>!t.stale);
   /** 放下当前详情，连同还没返回的读取。 */
-  const drop=()=>{++openRequest.current;++detailRequest.current;autoSelected.current=false;tried.current='';setOpening(false);setSelected(null);};
-  useEffect(()=>{if(!wide||dashboard||selected||opening||!head||tried.current===taskKey(head))return;tried.current=taskKey(head);void select(head,true);},[wide,tab,selected,opening,head&&taskKey(head)]);
+  const drop=()=>{if(ui)ui.selection=undefined;pending.current=undefined;++openRequest.current;++detailRequest.current;autoSelected.current=false;tried.current='';setOpening(false);setSelected(null);};
+  // Wait for the original device before allowing the wide layout to pick its first row.
+  useEffect(()=>{
+    if(selected||opening||dashboard)return;
+    const previous=pending.current;
+    if(previous){
+      const status=hosts.find(h=>h.id===previous.hostId)?.status;
+      if(status==='cached'||status==='loading'||status==='connecting')return;
+      pending.current=undefined;
+      if(ui)ui.selection=undefined;
+      const task=order.find(t=>taskKey(t)===previous.key);
+      if(task&&!task.stale&&(!previous.auto||wide)){
+        tried.current=previous.key;
+        void select(task,previous.auto);
+        return;
+      }
+    }
+    if(!wide||!head||tried.current===taskKey(head))return;
+    tried.current=taskKey(head);
+    void select(head,true);
+  },[board,wide,tab,selected,opening,head&&taskKey(head)]);
   // 窄屏不应先闪出宽屏自动选中的任务，也不能让指挥舱背后的旧详情盖住下次跳转。
   useEffect(()=>{if(!wide&&(autoSelected.current||dashboard))drop();},[wide,tab]);
   const show=(next:Tab)=>{
     if(next===tab)return;
     // 换分页就从头看起：列表回到顶部，宽屏打开第一个会话；没发出的回复草稿另外存着，不会丢。
-    setTab(next);setDetailError('');drop();main.current?.scrollTo({y:0,animated:false});
+    setTab(next);setDetailError('');drop();resetScroll();
   };
   /** 从指挥舱或别的页面打开一个会话：切到它所在的分页再打开。 */
   const reveal=(t:Task)=>{setTab(kind(t));void select(t);};
   const wanted=props.focus,target=wanted?.key?tasks.find(t=>taskKey(t)===wanted.key):undefined,shown=useRef(0);
-  useEffect(()=>{if(!wanted||wanted.key&&!target||shown.current===wanted.at)return;shown.current=wanted.at;setScope(everything);if(target)reveal(target);else{setTab(wanted.tab??'needs');drop();}},[wanted?.at,!!target]);
+  useEffect(()=>{if(!wanted||wanted.key&&!target||shown.current===wanted.at)return;shown.current=wanted.at;resetScroll();setScope(everything);if(target)reveal(target);else{setTab(wanted.tab??'needs');drop();}},[wanted?.at,!!target]);
   // 详情可能要等远程设备返回，所以等选中项真正变化后再把那一行滚进视野。
   const stepping=useRef(false),selectedKey=selected?taskKey(selected):null;
   useEffect(()=>{if(!stepping.current)return;stepping.current=false;revealActiveRow(root.current);},[selectedKey]);
@@ -100,11 +163,12 @@ function BoardContent(props:BoardProps){
     j:walking?()=>step(nextTask):undefined,k:walking?()=>step(previousTask):undefined,
     o:selected&&!dashboard&&!latestSelected?.stale&&(wide||covered)?()=>openAgent(selected.id,selected.hostId):undefined,
     '/':covered?undefined:()=>search.current?.focus(),...Object.fromEntries(tabs.map((t,i)=>[i+1,()=>show(t.key)])),
-    Escape:filtersOpen&&!covered?()=>setFiltersOpen(false):covered?()=>setSelected(null):undefined,
+    Escape:filtersOpen&&!covered?()=>setFiltersOpen(false):covered?drop:undefined,
   });
 
-  const down=hosts.filter(h=>['offline','error','connecting'].includes(h.status)),settling=loading||hosts.some(h=>h.status==='cached');
+  const down=hosts.filter(h=>['offline','error','connecting'].includes(h.status));
   const uncounted=hosts.filter(h=>h.status==='offline'||h.status==='error').map(h=>h.label).join('、');
+  useEffect(restoreScroll,[settling]);
   const status=<PageStatus p={p} narrow={narrow} docked={web&&!props.preview} busy={settling} at={board?.fetchedAt} onRefresh={refresh} disabled={loading} keys={keys}
     word={props.preview?'演示预览':props.syncState==='paused'?'同步已暂停':down.length?hosts.length>1?`${hosts.length-down.length}/${hosts.length} 台在线`:hostWords[down[0].status]:undefined}
     sources={hosts.map(h=>({key:h.id,label:h.label,level:hostLevel(h),word:hostWords[h.status],note:[
@@ -113,7 +177,7 @@ function BoardContent(props:BoardProps){
       h.status==='online'&&props.missingCards?.includes(h.id)?'没装新版插件，只能按回复末尾的状态行判断。':'',
     ].filter(Boolean).join(' ')||undefined}))}
     notes={[board?.warning,multiHost&&hosts.some(h=>h.id===props.localHost)&&`没写设备名的会话都在 ${hosts.find(h=>h.id===props.localHost)!.label} 上。`,tasks.some(t=>t.workspaceMetadataMissing)&&'部分工作区信息没有读到，项目和标签筛选可能不完整。',`每台设备读取最近 60 个未归档会话${board?.truncated?'，还有会话没有加载':''}。`,dashboard&&'Token 合计 = 新输入 + 缓存写入 + 缓存读取 + 输出，推理算在输出里。流速按已结束的调用计算，不是网络逐字流量。来自各设备的本地 Agent 日志，不含提示词和回复。','交接卡由 Agent 自己写：实心勾附了证据，虚线圈只是自述，需要你核查。']}/>;
-  const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} wide={wide} host={multiHost} onPrevious={previousTask?()=>step(previousTask):undefined} onNext={nextTask?()=>step(nextTask):undefined} position={index>=0?`${index+1} / ${order.length}`:''} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onRelease={props.release?task=>release([task]):undefined} onClose={()=>setSelected(null)} openAgent={()=>openAgent(selected.id,selected.hostId)} openLink={openLink}/>:null;
+  const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} wide={wide} host={multiHost} onPrevious={previousTask?()=>step(previousTask):undefined} onNext={nextTask?()=>step(nextTask):undefined} position={index>=0?`${index+1} / ${order.length}`:''} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onRelease={props.release?task=>release([task]):undefined} onClose={drop} openAgent={()=>openAgent(selected.id,selected.hostId)} openLink={openLink}/>:null;
   async function release(list:Task[]){await props.release?.(list);setSent(prev=>new Map([...prev,...list.map(t=>[taskKey(t),t.revision] as const)]));}
   if(covered)return <View ref={root} nativeID="wb-board" onLayout={onMeasure} style={{flex:1,backgroundColor:p.bg}}><Sheet p={p} scope="wb-board"/>{web&&!props.preview&&status}{detailPane}</View>;
 
@@ -160,7 +224,11 @@ function BoardContent(props:BoardProps){
       {!!detailError&&<Notice kind="blocked" p={p} alert>详情读取失败：{detailError}</Notice>}
     </View>}
     <View style={{flex:1,minHeight:0,flexDirection:'row'}}>
-      <ScrollView ref={main} testID="workbench-main" style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={main} testID="workbench-main"
+        onLayout={e=>{viewport.current=e.nativeEvent.layout.height;restoreScroll();}}
+        onContentSizeChange={(_,height)=>{content.current=height;restoreScroll();}}
+        scrollEventThrottle={16}
+        onScroll={e=>{if(ui&&!restoreY.current&&viewport.current)ui.y=Math.max(0,e.nativeEvent.contentOffset.y);}} style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
         {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} localHost={props.localHost} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
           onShow={({kind,...to})=>{patch(to);show(kind??'all');}}/>:list}
       </ScrollView>
