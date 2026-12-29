@@ -58,7 +58,9 @@ try {
   await click('核对新用户的课程领取流程');
   await click('批量核查');
   await expect(page.getByPlaceholder('派发内容')).toHaveValue(/学习报告导出格式复验/);
-  await click('取消');
+  await page.getByRole('button', { name: /本机 · 本机任务/ }).click({ timeout: 5000 });
+  await click('确认发送给 Agent');
+  await expect(rows().filter({ hasText: '已发送给 Agent' })).toHaveCount(2);
   await click('延后 7 天');
   // 延后的事项离开今日关注，在「全部」里按状态找回。
   await expect(page.getByRole('button', { name: '学习报告导出格式复验', exact: true })).toHaveCount(0);
@@ -112,7 +114,7 @@ try {
   await click('派发给 Agent');
   await page.getByRole('button', { name: /本机 · 本机任务/ }).click({ timeout: 5000 });
   await click('确认发送给 Agent');
-  await expect(page.getByText('已发送给 Agent')).toBeVisible();
+  await expect(detail.getByText('已发送给 Agent')).toBeVisible();
   expect(await page.evaluate(() => window.__dispatch)).toContain('/issues/42');
   await click('关闭 Issue');
   await click('确认关闭 Issue');

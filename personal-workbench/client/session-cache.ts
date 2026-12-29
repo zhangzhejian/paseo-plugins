@@ -1,3 +1,4 @@
+import {Dispatches} from './dispatch';
 import type {Tab} from './board';
 import type {Scope} from '../shared/views';
 
@@ -14,6 +15,7 @@ import type {Board} from '../shared/model';
 import type {ObservationCache} from './remote-reader';
 /** In-memory only; namespaced by the installation host. No closed-screen network work. */
 export class SessionCache {
+ readonly dispatches=new Dispatches();
  readonly ui:ReturnState={pane:0,y:0};
  private boards=new Map<string,{board:Board;used:number}>();
  readonly observations:ObservationCache=new Map();
