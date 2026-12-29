@@ -32,6 +32,7 @@ const rpc:Record<string,(input:any)=>Promise<any>>={
  'inbox.plans':async input=>plans.slice(input.offset,input.offset+10),
  'inbox.arrange':async input=>{plans=plans.filter(x=>!input.ids.includes(x.id));if(input.kind!=='恢复')plans.push(...input.ids.map((id:string)=>({id,kind:input.kind,until:input.until})));return true},
  'workbench.prod.read':prodPreview,
+ 'workbench.daily.read':async({kind}:{kind:string})=>({at:Date.now(),busy:false,error:'',rows:[0,1].map(i=>({session:kind==='nightly'?undefined:{agentId:kind+'-'+i,serverId:i?'unavailable':'remote-a',source:kind==='review'?'owner':'matched'},day:new Date(Date.now()+28800000-i*86400000).toISOString().slice(0,10),state:kind==='nightly'||i?'ok':'attention',detail:kind==='review'?'审查完成 · 修复完成 · 验收'+(i?'完成':'部分完成'):kind==='patrol'?i?'10/10 项通过 · 评审完成':'9/10 项通过 · 评审完成 · 虚拟学员停止尝试':'05:48 · 定时 · 接口通过 · 页面通过'}))}),
  'inbox.read':async()=>({items:external,more:false,generation:0,github:synced,lark:synced}),
  'inbox.finish':async input=>{external=external.filter(x=>x.id!==input.id);return {done:true}},
  'inbox.review':async input=>{const r={...external.find(x=>x.id===input.id),...input,at:new Date().toISOString()};reviews.unshift(r);return r},
