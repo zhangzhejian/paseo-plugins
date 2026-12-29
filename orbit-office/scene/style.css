@@ -796,3 +796,82 @@ dialog::backdrop {
 @media (prefers-color-scheme:dark){
  body{background:radial-gradient(ellipse at 40% 18%,#435a63,#1c303a)}
 }
+
+/* 生物医药场景 */
+#flow {
+  position: absolute;
+  top: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px;
+  gap: 1px;
+  max-width: calc(100vw - 2 * var(--pad));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#flow button {
+  padding: 8px 11px;
+  font-size: 13px;
+  gap: 7px;
+  color: #415967;
+  flex-shrink: 0;
+}
+#flow .active {
+  background: color-mix(in srgb, var(--dept, #8fa3ad) 20%, white);
+  color: var(--navy);
+}
+#flow small {
+  font-size: 11px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.arrow {
+  font-style: normal;
+  color: #9fb1b8;
+  font-size: 12px;
+}
+.bio #level {
+  top: 146px;
+}
+.bio #notice,
+.bio #toast {
+  top: 146px;
+}
+.open #flow {
+  visibility: hidden;
+}
+#scene {
+  font-size: 13px;
+}
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.stage .next {
+  background: #e7eeee;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.stage .link {
+  align-self: flex-start;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--mint);
+}
+@media (max-width: 759px) {
+  #scene span,
+  #scene + b {
+    display: none;
+  }
+  nav {
+    left: calc(50% - 27px);
+  }
+  #flow {
+    top: 62px;
+  }
+  .bio #level {
+    top: 116px;
+  }
+}
