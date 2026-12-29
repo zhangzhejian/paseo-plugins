@@ -2,5 +2,5 @@
   "id":"orbit-office",
   "name":"3D 办公室",
   "description":"在立体办公室中查看当前主机的智能体、汇总进度、打开会话。",
-  "requirements":{"paseo":">=0.22.4"}
+  "requirements":{"paseo":">=0.22.3"}
 }

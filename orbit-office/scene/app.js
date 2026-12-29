@@ -1,4 +1,5 @@
 import { createWorld } from './world.js';
+import { departments, locate, nextStep, sampleRules, samples, seating } from './pipeline.js';
 const $ = (id) => document.getElementById(id),
   el = (tag, cls = '', str = '') => {
     const n = document.createElement(tag);
@@ -20,6 +21,7 @@ const icons = {
   list: 'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
   heart: 'M12 21S2 14 2 8a5.2 5.2 0 0 1 10-2 5.2 5.2 0 0 1 10 2c0 6-10 13-10 13Z',
   hammer: 'm4 9 7-7 10 10-7 7zM9 14l-6 6 1 1 6-6',
+  flask: 'M9 2h6M10 2v7L4 19a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3L14 9V2M7 15h10',
   send: 'm3 3 19 9-19 9 3-9-3-9Zm3 9h15',
 };
 function icon(id) {
@@ -77,6 +79,10 @@ let demo = false,
   offline = false,
   agents = [],
   project = '',
+  bio = false,
+  dept = departments[0],
+  rules = {},
+  demoRules = sampleRules(),
   page = 0,
   team = [],
   mode = 'overview',
@@ -152,19 +158,47 @@ function sorted(list) {
       ['waiting', 'error', 'running', 'idle', 'closed'].indexOf(b.status),
   );
 }
-function rows() {
+// dept 为 null 时显示「待分配」：沿用普通办公室，列出未归入环节的会话。
+const placeOf = (a) => locate(a, demo ? demoRules : rules);
+function inProject() {
   return agents.filter((a) => !project || a.project === project);
 }
-function members() {
-  return team.flatMap((a, i) => (invited.has(a.id) ? [i] : []));
+function rows() {
+  const list = inProject();
+  return bio ? list.filter((a) => (placeOf(a).step?.dept.id ?? null) === (dept?.id ?? null)) : list;
 }
+// 当前筛选下的房间：办公室每六个会话一间，部门内按环节入座。
+function layout() {
+  const list = rows();
+  if (bio && dept) return { list, ...seating(list, dept, demo ? demoRules : rules) };
+  return {
+    list,
+    pages: Math.max(1, Math.ceil(list.length / 6)),
+    page: (n) => list.slice(n * 6, n * 6 + 6),
+  };
+}
+function goTo(a) {
+  if (bio) dept = placeOf(a).step?.dept ?? null;
+  const { pages, page: at } = layout();
+  for (let n = 0; n < pages; n++) {
+    const i = at(n).findIndex((r) => r?.id === a.id);
+    if (i < 0) continue;
+    pageTo(n);
+    return inspect(i);
+  }
+}
+function members() {
+  return team.flatMap((a, i) => (a && invited.has(a.id) ? [i] : []));
+}
+const present = () => team.filter(Boolean);
 function display() {
-  const all = rows(),
-    pages = Math.max(1, Math.ceil(all.length / 6));
+  const { list: all, pages, page: at, queues } = layout();
   page = Math.min(page, pages - 1);
-  team = all.slice(page * 6, page * 6 + 6);
-  invited = new Set(team.filter((a) => invited.has(a.id)).map((a) => a.id));
-  const proj = project || (demo ? '示范工作室' : '全部项目');
+  team = at(page);
+  invited = new Set(present().flatMap((a) => (invited.has(a.id) ? [a.id] : [])));
+  const proj = project || (demo ? (bio ? '示范生物医药' : '示范工作室') : '全部项目');
+  world?.enter(bio ? dept : null);
+  paintFlow();
   $('source').lastElementChild.textContent = demo ? '演示' : offline ? '已离线' : 'Paseo';
   $('source').firstElementChild.style.setProperty(
     '--s',
@@ -181,7 +215,8 @@ function display() {
       $('stats').append(chip);
     }
   }
-  if (!all.length) $('stats').textContent = '暂无可用会话';
+  if (!all.length)
+    $('stats').textContent = !bio ? '暂无可用会话' : dept ? '本部门暂无会话，可从待分配安排' : '没有待分配的会话';
   $('page').textContent = '第 ' + (page + 1) + ' / ' + pages + ' 间';
   $('prev').disabled = page === 0;
   $('next').disabled = page === pages - 1;
@@ -190,14 +225,103 @@ function display() {
     b.hidden = !a;
     if (!a) return;
     b.replaceChildren(dot(a.status), el('span', '', a.name), el('small', '', String(i + 1)));
-    b.title = a.name + ' · ' + a.project + ' · ' + names[a.status];
+    b.title = (bio && dept ? dept.steps[i].name + ' · ' : '') + a.name + ' · ' + a.project + ' · ' + names[a.status];
   });
   world?.populate(
     team,
-    project || (demo ? '示范工作室' : 'ORBIT'),
+    project || (bio ? (dept ? '全部项目' : '待分配') : demo ? '示范工作室' : 'ORBIT'),
     all.length + ' SESSIONS    /    ' + all.filter((a) => a.status === 'running').length + ' LIVE',
+    queues?.map((q) => ({ count: q.length, status: sorted(q)[0]?.status })),
   );
   paintMode();
+}
+// 顶部流程条：各部门的会话数，圆点取最需要关注的状态。
+function paintFlow() {
+  document.body.classList.toggle('bio', bio);
+  $('flow').hidden = !bio;
+  $('scene').replaceChildren(icon(bio ? 'cube' : 'flask'), el('span', '', bio ? '普通办公室' : '生物医药'));
+  if (!bio) return;
+  const all = inProject();
+  $('flow').replaceChildren(
+    ...[...departments, null].flatMap((d, i) => {
+      const list = all.filter((a) => (placeOf(a).step?.dept.id ?? null) === (d?.id ?? null));
+      const b = button(
+        '',
+        () => {
+          dept = d;
+          save();
+          pageTo(0);
+        },
+        d?.id === dept?.id ? 'active' : '',
+      );
+      b.append(dot(sorted(list)[0]?.status || 'closed'), d ? d.name : '待分配', el('small', '', String(list.length)));
+      if (d) b.style.setProperty('--dept', d.color);
+      return i && d ? [el('i', 'arrow', '→'), b] : [b];
+    }),
+  );
+}
+async function save() {
+  if (demo) return;
+  try {
+    await api('prefs', { bio, dept: dept?.id ?? '', rules });
+  } catch {
+    toast('安排未能保存，重新打开后会恢复原样');
+  }
+}
+function toggleScene() {
+  bio = !bio;
+  save();
+  switchView('overview');
+  page = 0;
+  project = '';
+  invited.clear();
+  if (demo) agents = [];
+  display();
+  refresh();
+}
+// 只改变会话坐在哪个环节，不会给会话发消息。
+function assign(a, stage, whole) {
+  const book = demo ? demoRules : rules;
+  if (whole) {
+    for (const row of agents) if (row.project === a.project) delete book['s:' + row.id];
+    if (stage === 'pool') delete book['p:' + a.project];
+    else book['p:' + a.project] = stage;
+  } else book['s:' + a.id] = stage;
+  save();
+  goTo(a);
+  const s = placeOf(a).step;
+  toast(s ? '已安排到 ' + s.dept.name + ' · ' + s.name : '已移到待分配');
+}
+function stagePicker(a) {
+  const { step, by } = placeOf(a),
+    wrap = el('div', 'stage'),
+    line = el('div', 'row'),
+    choice = el('select'),
+    after = step && nextStep(step.id);
+  choice.ariaLabel = '所在环节';
+  choice.add(new Option('待分配', 'pool'));
+  for (const d of departments) {
+    const g = el('optgroup');
+    g.label = d.name;
+    for (const s of d.steps) g.append(new Option(s.name + ' · ' + s.device, s.id));
+    choice.append(g);
+  }
+  choice.value = step?.id || 'pool';
+  choice.onchange = () => assign(a, choice.value, false);
+  line.append(choice);
+  if (after) line.append(button('转到' + after.name, () => assign(a, after.id, false), 'next', 'right'));
+  const same = button('同项目会话都放到这个环节', () =>
+    confirmAction(
+      '安排整个项目？',
+      '项目「' + a.project + '」现有和以后新开的会话都会归入「' + step.name + '」。之前的单独安排会被替换。不会给会话发消息。',
+      '确认安排',
+      () => assign(a, step.id, true),
+    ),
+  );
+  same.className = 'link';
+  wrap.append(line, el('small', 'sub', by + '。调整环节只改变座位，不会给会话发消息。'));
+  if (step) wrap.append(same);
+  return wrap;
 }
 function paintMode() {
   document.body.classList.toggle('open', !!drawer);
@@ -230,8 +354,8 @@ function close() {
   paintMode();
 }
 function switchView(next) {
-  if (next === 'meeting' && !team.length) return toast('本房间暂无会话');
-  if (next === 'meeting' && !members().length) invited = new Set(team.map((a) => a.id));
+  if (next === 'meeting' && !present().length) return toast('本房间暂无会话');
+  if (next === 'meeting' && !members().length) invited = new Set(present().map((a) => a.id));
   if (mode === 'meeting' && next !== 'meeting') invited.clear();
   mode = next;
   close();
@@ -257,7 +381,7 @@ function panel(type, title) {
 async function refresh(manual = false) {
   const seq = ++fetchSeq;
   try {
-    const list = demo ? examples : sorted(await api('agents'));
+    const list = demo ? (bio ? samples : examples) : sorted(await api('agents'));
     if (seq !== fetchSeq || drawer || mode === 'meeting') return;
     offline = false;
     $('notice').hidden = !!list.length;
@@ -274,7 +398,7 @@ async function refresh(manual = false) {
         old = new Set(agents.map((a) => a.id));
       agents = stable.concat(list.filter((a) => !old.has(a.id)));
     } else agents = list;
-    if (project && !rows().length) project = '';
+    if (project && !inProject().length) project = '';
     display();
     if (manual) toast(demo ? '演示数据已刷新' : '已同步 ' + list.length + ' 个会话');
   } catch {
@@ -329,15 +453,16 @@ function directory(filter = false) {
         '',
         () => {
           project = group.value;
-          const i = rows().findIndex((r) => r.id === a.id);
-          pageTo(Math.floor(i / 6));
-          inspect(i % 6);
+          goTo(a);
         },
         'item',
       );
       const label = el('div', '', a.name);
       label.append(
-        el('small', '', [a.project, a.provider, names[a.status], stamp(a)].filter(Boolean).join(' · ')),
+        el(
+          'small',
+          '',
+          [bio && (placeOf(a).step?.name || '待分配'), a.project, a.provider, names[a.status], stamp(a)].filter(Boolean).join(' · ')),
       );
       b.append(dot(a.status), label, icon('right'));
       list.append(b);
@@ -366,7 +491,7 @@ function inspect(i, compose = false) {
   if (!team[i] || (mode === 'meeting' && !members().includes(i))) return;
   index = i;
   const a = team[i],
-    v = panel('desk', '工位 0' + (i + 1) + (demo ? ' · 演示' : ' · Paseo'));
+    v = panel('desk', (bio && dept ? dept.steps[i].name + ' · ' + dept.steps[i].device : '工位 0' + (i + 1)) + (demo ? ' · 演示' : ' · Paseo'));
   const title = el('h2', '', a.name),
     meta = el('div', 'sub', [a.project, a.provider, stamp(a)].filter(Boolean).join('  /  '));
   const label = el('div', 'row');
@@ -408,7 +533,9 @@ function inspect(i, compose = false) {
   }
 
   const shortcuts = el('div', 'row quick');
+  const stage = bio && placeOf(a).step;
   const presets = [
+    ...(stage ? [['问' + stage.name, stage.ask]] : []),
     ['问进度', '请简述当前进度、已完成的成果和下一步。'],
     ['查阻塞', '目前有什么阻塞？需要我做哪些决定？'],
     ['看成果', '请列出本次交付成果、验证结果以及未验证的地方。'],
@@ -430,7 +557,7 @@ function inspect(i, compose = false) {
     el('small', 'sub', demo ? '模拟对话，仅本页有效。' : '表扬和敲击仅有动画。发送会调用当前智能体。'),
     send,
   );
-  data.append(title, label, actions, log, shortcuts, input, bottom);
+  data.append(title, label, ...(bio && mode !== 'meeting' ? [stagePicker(a)] : []), actions, log, shortcuts, input, bottom);
   if (compose) input.focus();
   const append = (m) => {
     const item = el('article', m.role);
@@ -553,6 +680,7 @@ $('source').onclick = () =>
     '切换',
     () => {
       demo = !demo;
+      demoRules = sampleRules();
 
       switchView('overview');
       agents = [];
@@ -563,6 +691,7 @@ $('source').onclick = () =>
       refresh();
     },
   );
+$('scene').onclick = toggleScene;
 $('close').onclick = close;
 $('project').onclick = () => directory(true);
 $('directory').onclick = () => directory();
@@ -647,7 +776,18 @@ try {
   $('notice').hidden = false;
 }
 $('load').hidden = true;
-refresh();
+async function start() {
+  try {
+    const saved = await api('prefs');
+    if (saved) {
+      bio = !!saved.bio;
+      rules = saved.rules || {};
+      dept = saved.dept === '' ? null : departments.find((d) => d.id === saved.dept) || departments[0];
+    }
+  } catch {}
+  refresh();
+}
+start();
 setInterval(() => {
   if (!drawer && !document.hidden && !dialog.open && mode !== 'meeting' && !demo) refresh();
 }, 30000);

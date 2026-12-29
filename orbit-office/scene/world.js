@@ -1,250 +1,33 @@
 import * as T from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCrew } from './crew.js';
-const { PI, sin, cos } = Math,
-  V = (...a) => new T.Vector3(...a),
-  tau = PI * 2;
-const cream = 0xfff3d7,
-  oak = 0xe8b27d,
-  wood = 0xae6644,
-  ink = 0x253445,
-  sea = 0x226c68,
-  amber = 0xff7138;
-const colors = ['#ff773f', '#588df5', '#22b89d', '#ffbb46', '#ae83ee', '#ee6687'];
-const mats = new Map(),
-  geos = new Map();
-function geom(id, create) {
-  if (!geos.has(id)) geos.set(id, create());
-  return geos.get(id);
-}
-function mat(c) {
-  if (c.isMaterial) return c;
-  if (!mats.has(c)) mats.set(c, new T.MeshStandardMaterial({ color: c, roughness: 0.84 }));
-  return mats.get(c);
-}
-function put(p, m, x, y, z) {
-  p.add(m);
-  m.position.set(x, y, z);
-  return m;
-}
-const group = (p, x = 0, y = 0, z = 0) => put(p, new T.Group(), x, y, z);
-function mesh(p, g, c, x, y, z) {
-  const o = put(p, new T.Mesh(g, mat(c)), x, y, z);
-  o.castShadow = o.receiveShadow = !c.isMeshBasicMaterial;
-  return o;
-}
-function box(p, c, x, y, z, a, b, d, r = 0) {
-  const geo = geom([a, b, d, r].join(), () =>
-    r ? new RoundedBoxGeometry(a, b, d, 1, r) : new T.BoxGeometry(a, b, d),
-  );
-  return mesh(p, geo, c, x, y, z);
-}
-function ball(p, c, x, y, z, a, b = a, d = a) {
-  const o = mesh(
-    p,
-    geom('sphere', () => new T.SphereGeometry(1, 14, 10)),
-    c,
-    x,
-    y,
-    z,
-  );
-  o.scale.set(a, b, d);
-  return o;
-}
-function cyl(p, c, x, y, z, r, h, rb = r) {
-  return mesh(
-    p,
-    geom('c' + [r, h, rb], () => new T.CylinderGeometry(r, rb, h, 24)),
-    c,
-    x,
-    y,
-    z,
-  );
-}
-function canvas(w, h, paint) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  paint(ctx);
-  const map = new T.CanvasTexture(c);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 4;
-  return new T.MeshBasicMaterial({ map });
-}
-function panel(p, m, x, y, z, w, h, ry = 0) {
-  const o = mesh(p, new T.PlaneGeometry(w, h), m, x, y, z);
-  o.rotation.y = ry;
-  return o;
-}
-// Bake static furniture into one vertex-coloured draw per group.
-function bake(p) {
-  p.updateWorldMatrix(true, true);
-  const inv = p.matrixWorld.clone().invert(),
-    parts = [],
-    old = [];
-  p.traverse((o) => {
-    if (
-      !o.isMesh ||
-      !o.material.isMeshStandardMaterial ||
-      o.material.map ||
-      o.material.vertexColors ||
-      o.material.transparent
-    )
-      return;
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-    g.deleteAttribute('uv');
-    const arr = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < arr.length; i += 3) o.material.color.toArray(arr, i);
-    g.setAttribute('color', new T.BufferAttribute(arr, 3));
-    parts.push(g);
-    old.push(o);
-  });
-  if (!parts.length) return;
-  const g = mergeGeometries(parts);
-  old.forEach((o) => o.removeFromParent());
-  parts.forEach((o) => o.dispose());
-  mesh(p, g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), 0, 0, 0);
-}
-function plant(p, x, y, z, s = 1, c = cream) {
-  const pot = group(p, x, y, z);
-  pot.scale.setScalar(s);
-  cyl(pot, c, 0, 0.25, 0, 0.32, 0.5, 0.245);
-  cyl(pot, c, 0, 0.47, 0, 0.337, 0.085);
-  cyl(pot, 0x644331, 0, 0.515, 0, 0.3, 0.01);
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.4,
-      b = 0.2 + (i % 4) * 0.26,
-      l = 0.42 + (i % 3) * 0.074;
-    const branch = group(pot);
-    branch.rotation.y = a;
-    ball(
-      branch,
-      [0x318369, 0x6da653, 0x2c6655, 0xa0be5b][i % 4],
-      0,
-      0.48 + cos(b) * l,
-      sin(b) * l,
-      0.139,
-      l,
-      0.075,
-    ).rotation.x = b;
-  }
-}
-function chair(p, x, z, yaw, color) {
-  const q = group(p, x, 0, z);
-  q.rotation.y = yaw;
-  cyl(q, ink, 0, 0.275, 0, 0.06, 0.35);
-  for (let i = 0; i < 5; i++) {
-    const leg = group(q);
-    leg.rotation.y = (i * tau) / 5;
-    box(leg, ink, 0, 0.13, 0.17, 0.064, 0.052, 0.39, 0.02);
-    ball(leg, ink, 0, 0.065, 0.33, 0.057, 0.063, 0.048);
-  }
-  box(q, ink, 0, 0.416, 0, 0.69, 0.109, 0.65, 0.05);
-  box(q, color, 0, 0.47, 0, 0.69, 0.1, 0.64, 0.05);
-  box(q, ink, 0, 0.734, -0.328, 0.58, 0.62, 0.126, 0.061).rotation.x = -0.09;
-  box(q, color, 0, 0.94, -0.342, 0.704, 0.63, 0.16, 0.077).rotation.x = -0.09;
-  for (const a of [-1, 1]) {
-    box(q, ink, a * 0.345, 0.58, 0, 0.048, 0.3, 0.067);
-    box(q, ink, a * 0.345, 0.727, 0, 0.09, 0.05, 0.36, 0.024);
-  }
-}
-function shade(p, x, z, w, h) {
-  const m = new T.MeshBasicMaterial({ map: shade.tex, transparent: true, depthWrite: false, opacity: 0.46 });
-  panel(p, m, x, 0.011, z, w, h).rotation.x = -PI / 2;
-}
-shade.tex = canvas(128, 128, (g) => {
-  const a = g.createRadialGradient(64, 64, 2, 64, 64, 64);
-  a.addColorStop(0, '#542210bb');
-  a.addColorStop(1, '#54221000');
-  g.fillStyle = a;
-  g.fillRect(0, 0, 128, 128);
-}).map;
-function text(ctx, str, x, y, size, color, weight = 600) {
-  ctx.font = weight + ' ' + size + 'px -apple-system, "PingFang SC",sans-serif';
-  ctx.fillStyle = color;
-  ctx.fillText(str, x, y);
-}
-function lines(ctx, str, x, y, n, w, h, sz, col) {
-  let row = '',
-    r = 0;
-  for (const ch of (str || '').slice(0, 350)) {
-    ctx.font = '500 ' + sz + 'px -apple-system,"PingFang SC",sans-serif';
-    if (ctx.measureText(row + ch).width > w || ch === '\n') {
-      text(ctx, row, x, y + r * h, sz, col, 500);
-      r++;
-      row = '';
-      if (r === n) return;
-    }
-    if (ch !== '\n') row += ch;
-  }
-  text(ctx, row, x, y + r * h, sz, col, 500);
-}
-function screen(p, i) {
-  const m = canvas(720, 420, () => {}),
-    c = colors[i];
-  const pivot = group(p, 0.44, 1.195, 0.956);
-  pivot.rotation.y = 0.39;
-  box(pivot, ink, 0, 0, 0, 1.134, 0.677, 0.088, 0.039);
-  panel(pivot, m, 0, 0, -0.046, 1.074, 0.615, PI);
-  // A second readout faces visitors on the aisle.
-  panel(pivot, m, 0, 0, 0.046, 1.074, 0.615);
-  box(p, ink, 0.44, 0.91, 1, 0.087, 0.28, 0.069, 0.018);
-  box(p, ink, 0.44, 0.813, 1, 0.46, 0.042, 0.267, 0.02);
-  return (a, msg) => {
-    const g = m.map.image.getContext('2d');
-    g.fillStyle = '#182434';
-    g.fillRect(0, 0, 720, 420);
-    g.fillStyle = c;
-    g.fillRect(0, 0, 720, 10);
-    text(g, '0' + (i + 1) + '   /   ' + (a?.provider || 'ORBIT').toUpperCase(), 34, 68, 30, c, 700);
-    text(g, a?.name?.slice(0, 15) || '空闲工位', 34, 143, 42, '#faf8ee');
-    lines(g, msg || a?.project || 'STANDBY', 34, 205, 4, 652, 46, 29, '#c7d9eb');
-    g.fillStyle = c;
-    g.fillRect(35, 385, 86, 7);
-    m.map.needsUpdate = true;
-  };
-}
-function station(p, i, x, z, yaw) {
-  const q = group(p, x, 0, z);
-  q.rotation.y = yaw;
-  const c = colors[i];
-  shade(q, 0, 0.62, 4, 2.62);
-  box(q, oak, 0, 0.736, 0.826, 2.75, 0.117, 1.05, 0.05);
-  box(q, wood, 0, 0.681, 0.826, 2.69, 0.038, 1.02, 0.015);
-  for (const s of [-1, 1]) {
-    box(q, cream, 1.18 * s, 0.344, 0.8, 0.103, 0.688, 0.844, 0.037);
-    box(q, ink, 1.18 * s, 0.045, 0.8, 0.142, 0.09, 0.923, 0.034);
-  }
-  box(q, cream, -0.903, 0.352, 0.818, 0.462, 0.61, 0.76, 0.038);
-  for (let k = 0; k < 3; k++) {
-    box(q, 0xe3e4d9, -0.903, 0.16 + k * 0.193, 1.204, 0.43, 0.177, 0.036, 0.015);
-    box(q, ink, -0.903, 0.171 + k * 0.193, 1.23, 0.139, 0.026, 0.024, 0.009);
-  }
-  box(q, ink, 0, 0.8, 0.565, 1.375, 0.017, 0.445, 0.008);
-  box(q, 0xdfe7e4, 0, 0.82, 0.55, 0.61, 0.032, 0.22, 0.014);
-  for (let j = 0; j < 3; j++) box(q, 0x86949a, 0, 0.84, 0.49 + 0.06 * j, 0.548, 0.008, 0.024);
-  ball(q, cream, -0.48, 0.835, 0.515, 0.057, 0.037, 0.087);
-  cyl(q, c, -0.86, 0.902, 0.74, 0.09, 0.216);
-  cyl(q, 0x523028, -0.86, 1.013, 0.74, 0.074, 0.005);
-  ball(q, c, -0.949, 0.91, 0.74, 0.059, 0.07, 0.03);
-  if (i % 2 === 0) plant(q, 1.2, 0.796, 0.784, 0.317);
-  else
-    for (let j = 0; j < 3; j++)
-      box(q, [sea, cream, c][j], 1.145, 0.831 + j * 0.069, 0.965, 0.31, 0.064, 0.412, 0.014).rotation.y =
-        j * 0.12;
-  // articulated task lamp
-  cyl(q, ink, -1.087, 0.82, 1.123, 0.14, 0.048);
-  box(q, ink, -1.087, 1.084, 1.123, 0.038, 0.498, 0.038).rotation.z = -0.18;
-  box(q, ink, -0.91, 1.405, 1.123, 0.356, 0.038, 0.043).rotation.z = 0.48;
-  cyl(q, c, -0.716, 1.452, 1.123, 0.078, 0.187, 0.161).rotation.z = 0.456;
-  ball(q, cream, -0.684, 1.37, 1.123, 0.109, 0.056, 0.109);
-  chair(q, 0, 0, 0, c);
-  const draw = screen(q, i);
-  return { x, z, yaw, draw, desk: q };
-}
+import { lab } from './lab.js';
+import {
+  PI,
+  sin,
+  cos,
+  V,
+  tau,
+  cream,
+  oak,
+  wood,
+  ink,
+  sea,
+  amber,
+  colors,
+  group,
+  mesh,
+  box,
+  ball,
+  cyl,
+  canvas,
+  panel,
+  bake,
+  plant,
+  chair,
+  shade,
+  text,
+  station,
+} from './kit.js';
 function office(p, blocks) {
   const floor = canvas(1536, 1152, (g) => {
     for (let i = 0; i < 36; i++) {
@@ -403,7 +186,9 @@ function office(p, blocks) {
   };
 }
 // The overview is a cutaway. At eye level the missing walls and ceiling return.
-function interior(scene) {
+function interior(scene, dept) {
+  const trim = dept ? new T.Color(dept.color).getHex() : sea,
+    wall = dept ? 0xf1f6f6 : 0xfff1d5;
   const p = group(scene);
   const glow = new T.MeshBasicMaterial({ color: 0xfffce5 });
   box(p, cream, 0, 4.93, 0, 16.36, 0.2, 12.3);
@@ -418,22 +203,27 @@ function interior(scene) {
     }
   const back = group(p, 0, 0, 6.09);
   back.rotation.y = PI;
-  box(back, 0xfff1d5, 0, 2.414, 0, 16, 0.2 + 4.66, 0.175);
-  box(back, sea, 0, 0.632, 0.097, 16, 1.264, 0.062);
+  box(back, wall, 0, 2.414, 0, 16, 0.2 + 4.66, 0.175);
+  box(back, trim, 0, 0.632, 0.097, 16, 1.264, 0.062);
   box(back, oak, 0, 1.29, 0.132, 16, 0.07, 0.119);
   for (const x of [-2.31, 2.31]) {
     box(back, ink, x, 1.609, 0.115, 1.97, 3.22, 0.078, 0.039);
     box(back, oak, x, 1.565, 0.169, 1.8, 3.13, 0.072);
     box(back, ink, x + 0.63, 1.31, 0.246, 0.083, 0.47, 0.113, 0.041);
-    box(back, sea, x, 2.2, 0.22, 1.23, 0.88, 0.02);
+    box(back, trim, x, 2.2, 0.22, 1.23, 0.88, 0.02);
     for (let k = 0; k < 5; k++) box(back, 0x4b8f88, x, 1.886 + 0.127 * k, 0.245, 1.11, 0.067, 0.015);
   }
   const logo = canvas(1024, 384, (g) => {
-    g.fillStyle = '#1d544f';
+    g.fillStyle = dept ? '#143642' : '#1d544f';
     g.fillRect(0, 0, 1024, 384);
-    text(g, 'ORBIT', 200, 227, 171, '#fff1de', 850);
-    text(g, 'S T U D I O    •    0 1', 327, 310, 37, '#ffb86b');
-    g.fillStyle = '#ff763b';
+    if (dept) {
+      text(g, dept.name, 108, 225, 150, '#ffffff', 800);
+      text(g, 'O R B I T   B I O', 116, 312, 40, '#a9d8d6');
+    } else {
+      text(g, 'ORBIT', 200, 227, 171, '#fff1de', 850);
+      text(g, 'S T U D I O    •    0 1', 327, 310, 37, '#ffb86b');
+    }
+    g.fillStyle = dept?.color || '#ff763b';
     g.beginPath();
     g.arc(861, 104, 58, 0, tau);
     g.fill();
@@ -442,9 +232,9 @@ function interior(scene) {
   for (const s of [-1, 1]) {
     const side = group(p, 8.115 * s, 0, 0);
     side.rotation.y = (-PI / 2) * s;
-    box(side, 0xf9eed8, 0, 2.9, 0, 12.3, 4.088, 0.18);
-    box(side, sea, 0, 4.55, 0.144, 12.21, 0.291, 0.182);
-    for (let j = 0; j < 3; j++) {
+    box(side, dept ? wall : 0xf9eed8, 0, 2.9, 0, 12.3, 4.088, 0.18);
+    box(side, trim, 0, 4.55, 0.144, 12.21, 0.291, 0.182);
+    for (let j = 0; j < (dept ? 0 : 3); j++) {
       const poster = canvas(480, 560, (g) => {
         const palettes = [
           ['#fbd69d', '#ee7040', '#913d44'],
@@ -490,23 +280,43 @@ export function createWorld(view, labels, onSelect, onNear) {
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(42, 1, 0.05, 110);
-  const room = group(scene),
-    blocks = [],
-    { seats, sign } = office(room, blocks);
-  const desks = Array.from({ length: 6 }, (_, i) =>
-    station(room, i, ((i % 3) - 1) * 4.68, i < 3 ? -0.72 : 2.96, (1 - (i % 3)) * 0.22 - 0.09),
-  );
-  for (const { x, z, yaw } of desks)
-    blocks.push([x, z, 0.37, 0.37], [x + sin(yaw) * 0.83, z + cos(yaw) * 0.83, 1.4, 0.53, yaw]);
-  bake(room);
-  const shell = interior(scene);
-  const staff = desks.map(({ x, z, yaw }, i) => {
-    const actor = makeCrew(i);
-    scene.add(actor.root);
-    actor.root.position.set(x, 0, z);
-    actor.root.rotation.y = yaw;
-    return actor;
-  });
+  // 房间在首次进入时搭建，之后只切换显示。
+  const rooms = new Map();
+  function build(dept) {
+    const root = group(scene),
+      still = group(root),
+      blocks = [];
+    let r;
+    if (dept) r = lab(still, group(root), dept, blocks);
+    else {
+      const { seats, sign } = office(still, blocks);
+      const desks = Array.from({ length: 6 }, (_, i) =>
+        station(still, i, ((i % 3) - 1) * 4.68, i < 3 ? -0.72 : 2.96, (1 - (i % 3)) * 0.22 - 0.09),
+      );
+      r = { seats, sign, desks };
+    }
+    for (const { x, z, yaw } of r.desks)
+      blocks.push([x, z, 0.37, 0.37], [x + sin(yaw) * 0.83, z + cos(yaw) * 0.83, 1.4, 0.53, yaw]);
+    bake(still);
+    const staff = r.desks.map(({ x, z, yaw }, i) => {
+      const actor = makeCrew(i, dept?.outfit);
+      root.add(actor.root);
+      actor.root.position.set(x, 0, z);
+      actor.root.rotation.y = yaw;
+      return actor;
+    });
+    return { ...r, root, blocks, staff, shell: interior(root, dept), reach: dept ? 2.95 : 0.78 };
+  }
+  let room, seats, sign, desks, staff, blocks, shell;
+  function enter(dept) {
+    const key = dept?.id || 'office';
+    if (!rooms.has(key)) rooms.set(key, build(dept));
+    if (room) room.root.visible = false;
+    room = rooms.get(key);
+    room.root.visible = true;
+    ({ seats, sign, desks, staff, blocks, shell } = room);
+  }
+  enter();
   const light = new T.DirectionalLight(0xffebcf, 2.22);
   light.position.set(-7, 12, -4);
   light.castShadow = true;
@@ -564,14 +374,19 @@ export function createWorld(view, labels, onSelect, onNear) {
   const ray = new T.Raycaster(),
     pointer = new T.Vector2(),
     upright = V(0, 1, 0);
+  // 嵌入宿主时，框架可能先以 0 宽高启动。尺寸有效后才布置镜头，否则坐标会变成 NaN。
+  let width = 0,
+    height = 0,
+    placed = false;
   const updateSize = () => {
+    if (!innerWidth || !innerHeight || (width === innerWidth && height === innerHeight)) return;
+    width = innerWidth;
+    height = innerHeight;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
   };
-  updateSize();
-  window.addEventListener('resize', updateSize);
   function aim(dt, first) {
     const aspect = camera.aspect,
       compact = innerWidth < 760;
@@ -585,6 +400,11 @@ export function createWorld(view, labels, onSelect, onNear) {
       eye = V(s.x + d * sin(theta), mode === 'meeting' ? 2.24 : 1.915, s.z + d * cos(theta));
       at = V(s.x, 1.19, s.z).addScaledVector(V(cos(theta), 0, -sin(theta)), compact ? 0 : 0.327 * aspect);
       if (compact) at.y -= 0.68;
+      else if (room.machines && mode !== 'meeting') {
+        // 实验室近景从正前方俯看，让人物和右侧设备同时入镜。
+        eye = V(s.x + 1.9, 4.2, s.z + 4.6);
+        at = V(s.x + 1.9, 0.95, s.z + 0.35);
+      }
     } else if (mode === 'walk') {
       move(dt);
       fov = 71;
@@ -638,12 +458,12 @@ export function createWorld(view, labels, onSelect, onNear) {
     let d = Infinity,
       select = -1;
     for (let i = 0; i < team.length; i++) {
-      if (mode === 'meeting' && !attending.includes(i)) continue;
+      if (!team[i] || (mode === 'meeting' && !attending.includes(i))) continue;
       const s = staff[i].root.position;
       const pt = ray.ray.intersectBox(
         new T.Box3(
           V(s.x - 0.78, 0.12, s.z - 0.41),
-          V(s.x + 0.78, 1.78, s.z + (mode === 'meeting' ? 0.42 : 1.23)),
+          V(s.x + (mode === 'meeting' ? 0.78 : room.reach), 1.78, s.z + (mode === 'meeting' ? 0.42 : 1.23)),
         ),
         V(),
       );
@@ -714,7 +534,11 @@ export function createWorld(view, labels, onSelect, onNear) {
       m.rotation.set(i + a * 8, a * 13, i + a * 3);
     });
   }
-  function draw(first = false) {
+  function draw() {
+    updateSize();
+    if (!width) return;
+    const first = !placed;
+    placed = true;
     const dt = Math.min(clock.getDelta(), 0.086);
     time += dt;
     for (let i = 0; i < 6; i++) {
@@ -729,6 +553,7 @@ export function createWorld(view, labels, onSelect, onNear) {
       r.rotation.y = place.yaw;
       o.update(time, i === focus ? 'talk' : meet ? 'meeting' : a.status === 'running' ? 'work' : 'idle');
     }
+    room.update?.(dt, time, team);
     aim(dt, first);
     let closest = -1,
       distance = 3.07;
@@ -787,7 +612,7 @@ export function createWorld(view, labels, onSelect, onNear) {
     effects();
     renderer.render(scene, camera);
   }
-  draw(true);
+  draw();
   let prev = 0;
   function animate(t) {
     requestAnimationFrame(animate);
@@ -797,11 +622,20 @@ export function createWorld(view, labels, onSelect, onNear) {
   }
   requestAnimationFrame(animate);
   return {
-    populate(rows, title, info) {
+    enter(dept) {
+      if (room === rooms.get(dept?.id || 'office')) return;
+      team = [];
+      hit = -1;
+      kind = '';
+      started = -10;
+      enter(dept);
+      if (!free(pos.x, pos.z)) pos.set(1.49, 1.65, 5.62);
+    },
+    populate(rows, title, info, flow) {
       team = rows;
       if (near >= 0) onNear(near);
       desks.forEach((d, i) => d.draw(rows[i], rows[i]?.preview));
-      sign(title, info);
+      sign(title, info, flow);
     },
     preview(i, msg) {
       desks[i].draw(team[i], msg);
@@ -818,7 +652,7 @@ export function createWorld(view, labels, onSelect, onNear) {
       attending = invited;
       keys.clear();
       moving = false;
-      if (snap) aim(0, true);
+      if (snap && placed) aim(0, true);
     },
     reset() {
       yaw = 0.16;
@@ -841,7 +675,8 @@ export function createWorld(view, labels, onSelect, onNear) {
       hit = i;
       kind = action;
       started = time;
-      setTimeout(() => staff[i].react(action), action === 'bonk' ? 277 : 0);
+      const actor = staff[i];
+      setTimeout(() => actor.react(action), action === 'bonk' ? 277 : 0);
     },
   };
 }

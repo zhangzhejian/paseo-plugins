@@ -73,10 +73,13 @@ function joint(parent, x = 0, y = 0, z = 0) {
   };
 }
 
-export function makeCrew(index) {
+// 部门着装：实验白大褂、临床手术服、洁净服。未指定时使用原有便装。
+const outfits = { coat: 0xf3f7f7, scrub: 0x4fb3b0, clean: 0xc9e4f4 };
+export function makeCrew(index, outfit) {
   const i = index % looks.length;
-  const [shirt, skin, hair, lock, accent] = looks[i];
-  const shade = new THREE.Color(shirt).multiplyScalar(0.62);
+  const [casual, skin, hair, lock, accent] = looks[i];
+  const shirt = outfits[outfit] || casual;
+  const shade = outfit ? casual : new THREE.Color(shirt).multiplyScalar(0.62);
   const root = new THREE.Group();
   const hips = joint(root),
     chest = joint(root, 0, 0.58, 0);
@@ -84,14 +87,16 @@ export function makeCrew(index) {
   const eyes = joint(face.obj, 0, -0.027, 0.273);
   const mouth = joint(face.obj, 0, -0.139, 0.27);
   const arms = [];
-  const specs = i === 1 || i === 4,
-    cans = i === 0 || i === 2;
+  const goggles = outfit === 'coat' || outfit === 'clean',
+    specs = goggles || i === 1 || i === 4,
+    cans = !outfit && (i === 0 || i === 2);
   const pants = [0x354462, 0xdac2a1, 0x3d5262, 0x31587c, 0x333149, 0x576b94][i];
   hips.box(pants, 0, 0.58, 0, 0.416, 0.183, 0.35, 0.087);
   chest.box(shirt, 0, 0.231, 0.008, 0.448, 0.434, 0.356, 0.137);
   chest.box(shade, 0, 0.059, 0.012, 0.43, 0.082, 0.344, 0.04);
   chest.orb(skin, 0, 0.45, 0.028, 0.119, 0.105, 0.11);
   chest.orb(white, 0, 0.424, 0.044, 0.143, 0.038, 0.137);
+  if (outfit === 'coat') hips.box(shirt, 0, 0.6, 0.02, 0.47, 0.17, 0.39, 0.06);
   // Patch and contrasting seams on the jumpers.
   chest.box(white, -0.104, 0.274, 0.188, 0.103, 0.069, 0.015, 0.007);
   chest.box(shade, -0.104, 0.274, 0.198, 0.055, 0.016, 0.008, 0.004);
@@ -120,6 +125,7 @@ export function makeCrew(index) {
     fore.link(shade, [-s * 0.066, 0.033, 0.219], [-s * 0.077, 0.035, 0.25], 0.073);
     fore.orb(skin, -s * 0.091, 0.036, 0.316, 0.076, 0.055, 0.088);
     fore.orb(skin, -s * 0.15, 0.032, 0.3, 0.037, 0.032, 0.049);
+    if (goggles) fore.orb(0x6aa9f0, -s * 0.091, 0.038, 0.32, 0.081, 0.06, 0.092);
     fore.finish();
     arms.push(fore.obj);
 
@@ -140,7 +146,7 @@ export function makeCrew(index) {
     eyes.orb(white, s * 0.12, 0.016, 0.014, 0.008, 0.009, 0.004);
     face.link(hair, [s * 0.161, 0.053, 0.266], [s * 0.11, 0.061, 0.278], 0.012);
     if (specs) {
-      const rim = i === 1 ? black : 0xffb668;
+      const rim = goggles ? 0x5fc3e6 : i === 1 ? black : 0xffb668;
       face.ring(rim, s * 0.123, -0.022, 0.298, 0.096, 0.013);
       face.link(rim, [s * 0.217, -0.013, 0.3], [s * 0.311, -0.004, 0.043], 0.01);
       face.link(rim, [0, -0.008, 0.297], [s * 0.022, -0.008, 0.297], 0.012);

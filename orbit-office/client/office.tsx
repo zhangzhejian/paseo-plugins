@@ -4,6 +4,7 @@ import { AgentChat, ScrollView } from '@getpaseo/plugin/client/ui';
 import { usePaseo, type PluginScreenProps } from '@getpaseo/plugin/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mount } from './web';
+import { loadPrefs, savePrefs } from './prefs';
 import { type AgentRow, listAgents, summary } from './agents';
 
 export function Office(props: PluginScreenProps) {
@@ -46,6 +47,7 @@ function HostOffice({ theme, host, layout, navigation }: PluginScreenProps) {
         for (const row of agents) allowed.set(row.id, row);
         return agents;
       }
+      if (path === 'prefs') return body === undefined ? loadPrefs(host.id) : savePrefs(host.id, body);
       const [action, id, other] = path.split('/');
       const row = allowed.get(id);
       if (!row || other !== undefined) throw Error();
