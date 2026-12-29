@@ -16,13 +16,33 @@ try {
     await page.goto(
       (process.env.WORKBENCH_PREVIEW_URL || 'http://127.0.0.1:5187') + '/?fleet' + (w === 390 ? '&dark' : ''),
     );
+    await page.evaluate(() =>
+      window.addEventListener('workbench:navigation', (event) => (window.lastTarget = event.detail)),
+    );
     await click('每日检查页面');
     await see('9/10 项通过');
     await see('验收部分完成');
     await see('接口通过');
+    await click('打开原会话');
+    await expect.poll(() => page.evaluate(() => window.lastTarget)).toEqual({
+      agentId: 'review-0',
+      serverId: 'remote-a',
+    });
+    await click('打开匹配会话');
+    await expect.poll(() => page.evaluate(() => window.lastTarget)).toEqual({
+      agentId: 'patrol-0',
+      serverId: 'remote-a',
+    });
     await shot('daily-' + w);
     await click('虚拟学员巡检历史');
     await see('10/10 项通过');
+    await see('执行机未连接');
+    await see('patrol-1');
+    await page.getByRole('button', { name: '打开匹配会话' }).nth(1).click({ timeout: 3000 });
+    await expect.poll(() => page.evaluate(() => window.lastTarget)).toEqual({
+      agentId: 'patrol-1',
+      serverId: 'unavailable',
+    });
     await click('刷新结果');
     await see('未见记录');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);

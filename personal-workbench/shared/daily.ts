@@ -14,6 +14,13 @@ export const entry = z.object({
     )
     .max(200)
     .optional(),
+  session: z
+    .object({
+      agentId: z.string().uuid(),
+      serverId: z.string().regex(/^srv_[A-Za-z0-9_-]{1,80}$/),
+      source: z.enum(['owner', 'matched']),
+    })
+    .optional(),
   manual: z.boolean().optional(),
 });
 export type Entry = z.infer<typeof entry>;

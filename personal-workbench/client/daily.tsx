@@ -7,7 +7,12 @@ import { Glyph, type Mark } from './icons';
 import { StatusMotion } from './motion';
 import { tone, type, type Palette } from './theme';
 import { Button, Notice, Pane, Sheet, StatusBar, useOwnWidth, type Press } from './ui';
-type Props = { visible: boolean; p: Palette };
+type Props = {
+  online: (id: string) => boolean;
+  open: (session: NonNullable<Entry['session']>) => void;
+  visible: boolean;
+  p: Palette;
+};
 const row = { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 } as const;
 const faces: Record<Entry['state'], { bucket: Bucket; mark: Mark; text: string }> = {
   ok: { bucket: 'accepted', mark: 'accepted', text: '通过' },
@@ -19,6 +24,8 @@ const worst = (rows: Entry[]) =>
   (['attention', 'pending', 'ok'] as const).find((state) => rows.some((r) => r.state === state));
 function DailyCard({
   kind,
+  online,
+  open,
   p,
   visible,
   tick,
@@ -162,7 +169,11 @@ function DailyCard({
                 ...rows.map((r, i) =>
                   line(
                     day + i,
-                    <Glyph mark={faces[r.state].mark} color={tone(faces[r.state].bucket, p).mark} cut={p.bg} />,
+                    <Glyph
+                      mark={faces[r.state].mark}
+                      color={tone(faces[r.state].bucket, p).mark}
+                      cut={p.bg}
+                    />,
                     <>
                       <Text style={date}>{day.slice(5)}</Text>
                       <Text
@@ -175,9 +186,49 @@ function DailyCard({
                       >
                         {faces[r.state].text}
                       </Text>
-                      <Text style={{ ...type.body, color: p.ink, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}>
+                      <Text
+                        style={{ ...type.body, color: p.ink, flexGrow: 1, flexShrink: 1, flexBasis: 240 }}
+                      >
                         {r.detail}
                       </Text>
+                      {r.session ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          style={{ paddingVertical: 6 }}
+                          onPress={async () => {
+                            try {
+                              warn('');
+                              await open(r.session!);
+                            } catch (e) {
+                              warn(
+                                (e instanceof Error ? e.message : '无法打开会话') +
+                                  ' · ' +
+                                  r.day +
+                                  ' · ' +
+                                  r.session!.agentId,
+                              );
+                            }
+                          }}
+                        >
+                          <Text style={{ color: p.ink, fontWeight: '600' }}>
+                            {r.session.source === 'owner' ? '打开原会话' : '打开匹配会话'}
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        kind !== 'nightly' && (
+                          <Text style={{ color: p.muted, fontSize: 12 }}>未匹配到原会话</Text>
+                        )
+                      )}
+                      {r.session && !online(r.session.serverId) && (
+                        <View style={{ flexBasis: '100%', gap: 3 }}>
+                          <Text style={{ color: p.muted, fontSize: 12 }}>
+                            执行机未连接，可能无法打开。可复制会话 ID
+                          </Text>
+                          <Text selectable style={{ color: p.ink, fontSize: 12 }}>
+                            {r.session.agentId}
+                          </Text>
+                        </View>
+                      )}
                       {r.url && (
                         <Pressable
                           accessibilityRole="link"
@@ -220,7 +271,7 @@ function DailyCard({
     </Pane>
   );
 }
-export function DailyView({ p, visible }: Props) {
+export function DailyView({ p, visible, online, open }: Props) {
   const [tick, bump] = useState(0),
     [now, time] = useState(Date.now);
   const root = useRef<View>(null),
@@ -232,14 +283,9 @@ export function DailyView({ p, visible }: Props) {
     return () => clearInterval(id);
   }, [visible]);
   const about =
-    '按运行日期展示。夜间检查分别列出每天最近一次定时和手动运行。未见记录不代表漏跑。刷新只读取结果。';
+    '巡检按执行目录和汇总写入时间匹配会话。夜间检查分别列出每天最近一次定时和手动运行。未见记录不代表漏跑。刷新只读取结果。';
   return (
-    <View
-      ref={root}
-      nativeID="wb-daily"
-      onLayout={onWidth}
-      style={{ flex: 1, backgroundColor: p.bg }}
-    >
+    <View ref={root} nativeID="wb-daily" onLayout={onWidth} style={{ flex: 1, backgroundColor: p.bg }}>
       <Sheet p={p} scope="wb-daily" />
       <View
         style={{
@@ -281,6 +327,8 @@ export function DailyView({ p, visible }: Props) {
         <View style={{ borderWidth: 1, borderColor: p.line, borderRadius: 10, overflow: 'hidden' }}>
           {kinds.map((k, i) => (
             <DailyCard
+              online={online}
+              open={open}
               key={k}
               kind={k}
               p={p}

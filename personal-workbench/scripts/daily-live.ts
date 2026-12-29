@@ -20,6 +20,7 @@ try {
           console.log(
             kind,
             v.rows.length,
+            v.rows.filter((r) => r.session).length,
             v.error,
             v.rows.slice(0, 2).map(({ day, state, detail, url }) => [day, state, detail, !!url]),
           );
