@@ -102,3 +102,51 @@ test('只读取近七天汇总，区分无需验收、部分验收和中断', as
   assert.equal(read('patrol')[0].session, undefined);
   assert.ok(!JSON.stringify(read('patrol')).includes('private'));
 });
+
+test('SQLite 优先于旧目录，审查可关联归档会话，巡检只关联唯一有效会话', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'daily-db-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const paseo = join(home, '.paseo');
+  const dir = join(paseo, 'maintenance/adversarial-review-test');
+  const root = join(home, 'botlearn-patrol/2026-01-04');
+  const legacy = join(paseo, 'agents/old');
+  for (const folder of [dir, root, legacy]) await mkdir(folder, { recursive: true });
+  await writeFile(join(paseo, 'server-id'), 'srv_example');
+  const owner = '11111111-2222-4333-8444-555555555555';
+  const patrol = '21111111-2222-4333-8444-555555555555';
+  const old = '31111111-2222-4333-8444-555555555555';
+  await writeFile(join(legacy, old + '.json'), '{}');
+  await writeFile(join(dir, 'ledger.jsonl'), [owner, old].map((owner_session, i) =>
+    JSON.stringify({ event: 'run_finished', owner_session, run_id: '20260104T01000' + i + 'Z' }),
+  ).join('\n'));
+  const summary = join(root, 'summary.json');
+  await writeFile(summary, JSON.stringify({ tasks: [] }));
+  const stamp = new Date('2026-01-04T01:05:00Z');
+  await utimes(summary, stamp, stamp);
+  const env = { ...process.env, HOME: home };
+  const sql = (statement: string) => execFileSync('python3', ['-', owner, patrol, old], {
+    env,
+    input: `
+import pathlib,sqlite3,sys
+home=pathlib.Path.home()
+with sqlite3.connect(str(home/'.paseo'/'paseo.db')) as db:
+    def add(aid,internal=0,archived=None):
+        db.execute('INSERT INTO agents VALUES (?,?,?,?,?,?)',
+            (aid,str(home/'botlearn-course-patrol'),internal,archived,'2026-01-04T01:00:00Z','2026-01-04T01:10:00Z'))
+    ${statement}
+`,
+  });
+  sql(`db.execute('CREATE TABLE agents(id TEXT PRIMARY KEY,cwd,internal,archived_at,created_at,last_activity_at)')
+    add(sys.argv[1],archived='2026-01-04T02:00:00Z')
+    add(sys.argv[2])
+    add(sys.argv[3]+'0',internal=1)`);
+  const read = (kind: string) => entry.array().parse(JSON.parse(
+    execFileSync('python3', ['-', kind, '2026-01-04'], { env, input: reader, encoding: 'utf8' }),
+  ));
+  assert.deepEqual(read('review').map(row => row.session?.agentId), [undefined, owner]);
+  assert.equal(read('patrol')[0].session?.agentId, patrol);
+  sql('add(sys.argv[3])');
+  assert.equal(read('patrol')[0].session, undefined);
+  sql("db.execute('DROP TABLE agents')");
+  assert.equal(read('review')[0].session?.agentId, old);
+});

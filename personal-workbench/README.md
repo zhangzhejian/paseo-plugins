@@ -627,4 +627,5 @@ WORKBENCH_CDP='<本任务的 websocket_url>' npm run test:fleet
 - 在 `$PASEO_HOME/plugin-data/personal-workbench/daily-source.json`（默认根目录为 `~/.paseo`）配置 `{"sshHost":"主机别名"}`。使用已有 SSH 登录和已知主机记录，执行机需有 Python 3。只返回汇总，不传回对话或原始台账。
 - 对抗审查读取执行机唯一的 `~/.paseo/maintenance/adversarial-review-*/ledger.jsonl`，按 UTC 运行编号归日。虚拟学员巡检读取 `~/botlearn-patrol/YYYY-MM-DD/summary.json`。仅有目录或开始事件时，无法判断仍在运行还是已经中断。
 - 夜间检查使用已登录的 `gh`，在 Nightly Checks 最近 50 次运行中分别取每天最新的定时和手动记录，按运行链接匹配提交状态。接口和页面都成功才显示通过。
+- 原会话优先从执行机 `~/.paseo/paseo.db` 的 `agents` 表只读查询。数据库不存在或查询失败时兼容旧版 `~/.paseo/agents/` 目录。数据库查询成功但没有匹配时，不使用旧记录。
 - 对抗审查用台账中的 `owner_session` 打开执行机原会话。巡检没有直接会话编号，按执行机 `~/botlearn-course-patrol` 目录、UTC+8 日期及汇总文件写入时刻唯一匹配。多个候选或没有匹配时不提供跳转。两者都使用执行机的 Paseo 主机 ID，需客户端已连接该主机。GitHub Actions 夜间检查直接打开运行详情。
