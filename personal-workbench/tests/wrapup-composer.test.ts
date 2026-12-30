@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PluginClientContext, PluginComposer } from '@getpaseo/plugin/client';
 import type { PluginServerContext } from '@getpaseo/plugin/server';
-import { sendWrapup, wrapupTarget } from '../client/wrapup-target';
+import { sendWrapup, matchesComposer } from '../client/wrapup-target';
 import { registerHandoff } from '../server/handoff';
 import { WRAPUP_PROMPT } from '../shared/handoff';
 
@@ -33,10 +33,10 @@ test('输入框收尾只向绑定的会话发送一次，不直接归档或改�
   } as unknown as Parameters<typeof handoff.wrapup>[0];
   const current = { context: 'agent', prompt: '保留草稿' } as PluginComposer;
   const other = { ...current };
-  let callsToCurrent = true;
   const client = {
-    composers({ agentId }: { agentId: string }) {
-      return [agentId === 'current' && callsToCurrent ? current : other];
+    // The imperative API returns a separate wrapper even for the same session.
+    composers() {
+      return [{ ...current }];
     },
     rpc(_: unknown, input: { agentId: string; requireMessage: boolean }) {
       calls++;
@@ -44,13 +44,14 @@ test('输入框收尾只向绑定的会话发送一次，不直接归档或改�
       return handoff.wrapup(paseo, input.agentId, input.requireMessage);
     },
   } as unknown as PluginClientContext;
-  const agents = [{ id: 'other' }, { id: 'current' }];
-  assert.equal(wrapupTarget(client, { ...current, context: 'draft' }, agents), undefined);
-  assert.equal(wrapupTarget(client, current, agents, 'other'), 'current');
-  await sendWrapup(client, 'current', current);
+  assert.equal(matchesComposer(current, [current]), true);
+  assert.equal(matchesComposer(current, [other]), false);
+  const draft = { ...current, context: 'draft' as const };
+  assert.equal(matchesComposer(draft, [draft]), false);
+  await sendWrapup(client, 'current', current, [current]);
   assert.equal(current.prompt, '保留草稿');
-  callsToCurrent = false;
-  assert.throws(() => sendWrapup(client, 'current', current), /会话已变化/);
+  assert.throws(() => sendWrapup(client, 'other', current, [other]), /会话已变化/);
+  assert.throws(() => sendWrapup(client, 'current', current, []), /会话已变化/);
   assert.equal(calls, 1);
   await assert.rejects(handoff.wrapup(paseo, 'current', true), /已发送/);
   agent.status = 'running';
