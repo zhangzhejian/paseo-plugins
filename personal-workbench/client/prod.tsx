@@ -1,4 +1,4 @@
-import { acceptancePrompt, scopeNotice } from './acceptance';
+import { acceptancePrompt, readPrompt, scopeNotice } from './acceptance';
 import { useDispatches, type Dispatches } from './dispatch';
 import { DispatchStatus } from './dispatch-status';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -368,7 +368,7 @@ export function ProdView({
     [limit, show] = useRemembered('prod.limit', 30);
   const statusFor = useDispatches(dispatches, tasks);
   const release = statusFor('release');
-  type Plan = Job & { source: string; back: string; query: string; y: number };
+  type Plan = Job & { sources: string[]; readOnly: boolean; back: string; query: string; y: number };
   const [job, plan] = useRemembered<Plan | undefined>('prod.job', undefined),
     [picked, pick] = useRemembered('prod.picked', { host: '', preset: '' }),
     [existing, reuse] = useRemembered('prod.existing', false),
@@ -425,17 +425,27 @@ export function ProdView({
     prepare(undefined);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
-  function begin(title: string, source = 'release') {
-    if (statusFor(source)?.state === 'sending') return;
-    const retry = statusFor(source)?.retry,
+  function begin(title: string, sources = ['release'], readOnly = false) {
+    if (
+      !sources.length ||
+      sources.some((url) => (url === 'release' ? statusFor(url)?.state === 'sending' : statusFor(url)?.busy))
+    )
+      return;
+    const retry = sources.length === 1 && !readOnly ? statusFor(sources[0])?.retry : undefined,
       key = retry?.key ?? newKey();
     page('派发');
     pick({ host: retry?.host ?? '', preset: retry?.preset ?? '' });
     plan({
       title,
-      prompt: source === 'release' ? prepareText : acceptancePrompt([source], key),
+      prompt:
+        sources[0] === 'release'
+          ? prepareText
+          : readOnly
+            ? readPrompt(todosShown.filter((t) => sources.includes(t.url)))
+            : acceptancePrompt(sources, key),
       key,
-      source,
+      sources,
+      readOnly,
       back: tab,
       query,
       y: scrollY.current,
@@ -851,7 +861,7 @@ export function ProdView({
     </>
   );
   const feishu = kind === '飞书',
-    tickets = (scoped[kind] ?? issues).filter((t) =>
+    tickets = (scoped[kind] ?? []).filter((t) =>
       matches(t.title + ' #' + t.number + ' ' + t.labels.join(' ')),
     ),
     todosShown = todos.filter((t) => matches(t.title));
@@ -872,23 +882,50 @@ export function ProdView({
       .slice(0, 3)
       .map((n) => '#' + n)
       .join(' ') + (list.length > 3 ? ` 等 ${list.length} 个` : '');
+  const batchUrls = [...new Set((feishu ? todosShown : tickets).map((t) => t.url))].filter((url) => {
+    const status = statusFor(url);
+    return url && !status?.busy && !status?.awaitingSync && status?.state !== 'uncertain';
+  });
+  const unavailable = live.busy || !!live.error || missing(feishu ? '飞书' : '生产验收');
   const acceptance = (
     <>
       {chips([
         ...Object.entries(scoped).map(([key, list]) => ({ key, n: list.length })),
         { key: '飞书', n: todos.length },
       ])}
-      {feishu
-        ? todosShown
-            .slice(0, limit)
-            .map((t) =>
-              entry(
-                t.url,
-                '飞书',
-                link(t.title, t.url),
-                !!t.due && <Text style={code}>截止 {day(t.due)}</Text>,
-              ),
+      <View style={{ ...row, paddingHorizontal: 16, paddingVertical: 10 }}>
+        <Button
+          label={(feishu ? '全部核查 ' : '全部验收 ') + batchUrls.length + ' 项'}
+          icon="checks"
+          disabled={pending || unavailable || !batchUrls.length}
+          onPress={() =>
+            begin(
+              (feishu ? '飞书核查' : '生产验收') + ' · ' + kind + ' · ' + batchUrls.length + ' 项',
+              batchUrls,
+              feishu,
             )
+          }
+          p={p}
+        />
+        <Text style={{ ...muted, flexShrink: 1 }}>
+          当前筛选 · 新建一个会话 · {feishu ? '只读核查' : '先核对线上版本，未上线的跳过'}
+          {batchUrls.length < (feishu ? todosShown : tickets).length
+            ? ' · 已排除重复、处理中或送达待核对项'
+            : ''}
+        </Text>
+      </View>
+      {feishu
+        ? todosShown.slice(0, limit).map((t) =>
+            entry(
+              t.url,
+              '飞书',
+              <View style={{ flex: 1 }}>
+                {link(t.title, t.url)}
+                <DispatchStatus status={statusFor(t.url)} p={p} open={openMade} />
+              </View>,
+              !!t.due && <Text style={code}>截止 {day(t.due)}</Text>,
+            ),
+          )
         : tickets.slice(0, limit).map((i) => {
             const { title, others, waiting } = origins(i);
             const dispatch = statusFor(i.url);
@@ -915,7 +952,7 @@ export function ProdView({
                   accessibilityLabel={'派发执行验收 #' + i.number}
                   disabled={pending || dispatch?.busy}
                   style={{ paddingVertical: 4, paddingHorizontal: 6 }}
-                  onPress={() => begin('生产验收 #' + i.number, i.url)}
+                  onPress={() => begin('生产验收 #' + i.number, [i.url])}
                 >
                   {({ hovered }: Press) => (
                     <Text style={{ ...type.meta, color: hovered ? p.ink : p.muted }}>
@@ -1139,6 +1176,13 @@ export function ProdView({
       narrow={compact}
     />
   );
+  const releaseJob = job?.sources[0] === 'release';
+  const availableUrls = new Set((job?.readOnly ? todos : tickets).map((t) => t.url));
+  const jobBlocked =
+    pending ||
+    (releaseJob
+      ? release?.state === 'sending'
+      : unavailable || !!job?.sources.some((url) => statusFor(url)?.busy || !availableUrls.has(url)));
   const sending = job && (
     <>
       <View style={{ padding: 16, gap: 12 }}>
@@ -1159,9 +1203,11 @@ export function ProdView({
           {job.prompt}
         </Text>
         <Notice kind="decision" p={p}>
-          {job.source === 'release'
+          {releaseJob
             ? '派发会使用该 Agent 的额度，准备发布可能运行 Test 和模型练习。这里不批准生产操作。'
-            : scopeNotice}
+            : job.readOnly
+              ? '使用 Agent 额度，只读核查飞书事项。'
+              : scopeNotice}
         </Notice>
         <Segmented
           items={[
@@ -1178,27 +1224,33 @@ export function ProdView({
           disabled={pending}
           p={p}
         />
+        {jobBlocked && !pending && (
+          <Text style={muted}>正在同步、派发或清单已变化，请稍后重试或返回核对。</Text>
+        )}
+        {existing && job.prompt.length > 12000 && (
+          <Text style={muted}>已有会话最多发送 12000 字，请新建会话或缩小范围。</Text>
+        )}
         {!existing ? (
           <LaunchForm
             p={p}
             launch={launch}
             project={project}
             job={job}
-            pending={pending || statusFor(job.source)?.state === 'sending'}
+            pending={jobBlocked}
             picked={picked}
             onPick={(change) => pick((old) => ({ ...old, ...change }))}
             start={(site, preset) => {
-              dispatches.start(
-                [job.source],
-                async (phase) => ({
-                  state: 'sent',
-                  text: '已派发到新会话',
-                  token: job.source === 'release' ? undefined : job.key,
-                  made: await launch.start(site, preset, job, phase),
-                }),
-                { key: job.key, host: site.host.id, preset: preset.id },
-              );
-              back();
+              if (
+                dispatches.launch(
+                  job.sources,
+                  launch,
+                  site,
+                  preset,
+                  job,
+                  releaseJob || job.readOnly ? [] : job.sources,
+                )
+              )
+                back();
             }}
           />
         ) : target ? (
@@ -1212,15 +1264,15 @@ export function ProdView({
                 kind="primary"
                 onPress={() => {
                   dispatches.send(
-                    [job.source],
+                    job.sources,
                     reply,
                     target,
                     job.prompt,
-                    job.source === 'release' ? undefined : { token: job.key, urls: [job.source] },
+                    releaseJob || job.readOnly ? undefined : { token: job.key, urls: job.sources },
                   );
                   back();
                 }}
-                disabled={pending || statusFor(job.source)?.state === 'sending'}
+                disabled={jobBlocked || job.prompt.length > 12000}
                 p={p}
               />
               <Button label="重新选择" onPress={() => prepare(undefined)} disabled={pending} p={p} />

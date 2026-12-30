@@ -1,6 +1,8 @@
 import { Business } from './business';
 import { acceptanceIssue, inboxPrompt, scopeNotice } from './acceptance';
-import { newKey } from './launch';
+import { project } from '../shared/prod';
+import { LaunchForm } from './launch-form';
+import { newKey, type LaunchApi } from './launch';
 import { useDispatches, type Dispatches } from './dispatch';
 import { DispatchStatus } from './dispatch-status';
 import type { Made } from './launch';
@@ -37,6 +39,7 @@ type Props = {
   tasks: Task[];
   /** 来自上次的缓存，正在重新核对，暂时仍按上次的状态显示。 */
   checking: (t: Task) => boolean;
+  launch: LaunchApi;
   dispatches: Dispatches;
   openMade: (made: Made) => void;
   reply: ReplyApi;
@@ -65,6 +68,7 @@ const dueText = (value: string) => {
   );
 };
 export function InboxView({
+  launch,
   dispatches,
   openMade,
   p,
@@ -89,6 +93,8 @@ export function InboxView({
   const [tick, reload] = useState(0),
     [now, setNow] = useState(new Date()),
     [active, setActive] = useState(AppState.currentState !== 'background');
+  const [create, setCreate] = useRemembered('inbox.create', false);
+  const [picked, pick] = useRemembered('inbox.picked', { host: '', preset: '' });
   const [batchItems, setBatchItems] = useRemembered<Item[]>('inbox.batchItems', []);
   const [selected, select] = useRemembered<Item | undefined>('inbox.selected', undefined),
     [mode, setMode] = useRemembered('inbox.mode', ''),
@@ -217,6 +223,8 @@ export function InboxView({
     );
   }
   function reset() {
+    setCreate(false);
+    pick({ host: '', preset: '' });
     setBatchItems([]);
     select(undefined);
     setMode('');
@@ -252,6 +260,7 @@ export function InboxView({
       setNote(inboxPrompt(batch.length ? batch : [i], id));
     }
   }
+  const revisions = useMemo(() => new Map(data?.items.map((item) => [item.id, item.revision])), [data]);
   function disabled(i: Item) {
     const state = i.source === '飞书' ? data?.lark : data?.github;
     return (
@@ -261,7 +270,7 @@ export function InboxView({
       !state ||
       state.busy ||
       !!state.error ||
-      !data?.items.some((x) => x.id === i.id && x.revision === i.revision)
+      revisions.get(i.id) !== i.revision
     );
   }
   function getHistory(offset: number) {
@@ -374,6 +383,7 @@ export function InboxView({
     );
   }
   const targets = batchItems.length ? batchItems : selected ? [selected] : [];
+  const job = { title: '统一待办核查 · ' + targets.length + ' 项', prompt: note, key: token };
   const testUrls = targets.filter(acceptanceIssue).map((item) => item.url);
   const i = selected,
     cancel = quiet('取消', reset, busy);
@@ -525,17 +535,60 @@ export function InboxView({
           </>
         ) : (
           <>
-            <Text style={small}>
-              选择已有会话。发送后将使用该 Agent 的权限和额度，请确认目标设备及以下全文。
-            </Text>
+            <Text style={small}>发送后将使用该 Agent 的权限和额度，请确认目标设备及以下全文。</Text>
             {!!testUrls.length && (
               <Notice kind="decision" p={p}>
                 {scopeNotice}
               </Notice>
             )}
-            {input(note, setNote, '派发内容', true)}
-            {note.length > 12000 && <Text style={small}>超过 12000 字，请缩短后发送。</Text>}
-            {!prepared ? (
+            {!!batchItems.length && (
+              <View style={row}>
+                {chip(
+                  '新建会话',
+                  () => {
+                    prepare(undefined);
+                    setCreate(true);
+                  },
+                  create,
+                  busy,
+                )}
+                {chip('已有会话', () => setCreate(false), !create, busy)}
+              </View>
+            )}
+            {create ? (
+              <Text selectable style={body}>
+                {note}
+              </Text>
+            ) : (
+              input(note, setNote, '派发内容', true)
+            )}
+            {!create && note.length > 12000 && (
+              <Text style={small}>超过 12000 字，请新建会话或缩小范围。</Text>
+            )}
+            {create ? (
+              <LaunchForm
+                p={p}
+                launch={launch}
+                project={project}
+                job={job}
+                picked={picked}
+                onPick={(change) => pick((old) => ({ ...old, ...change }))}
+                pending={!note.trim() || targets.some((item) => disabled(item) || statusFor(item.url)?.busy)}
+                start={(site, preset) => {
+                  if (
+                    dispatches.launch(
+                      targets.map((item) => item.url),
+                      launch,
+                      site,
+                      preset,
+                      job,
+                      testUrls,
+                    )
+                  )
+                    reset();
+                }}
+              />
+            ) : !prepared ? (
               <>
                 {input(agentQuery, searchAgent, '搜索会话或设备')}
                 {!candidates.length && (
@@ -628,13 +681,19 @@ export function InboxView({
       history={() => getHistory(0)}
       refresh={refresh}
       card={card}
-      dispatch={(items) => begin(items[0], '派发', items)}
+      dispatch={(items, all) => {
+        begin(items[0], '派发', items);
+        setCreate(!!all);
+      }}
       progress={(items) =>
         [...new Set(items.map((item) => item.url))].map((url) => (
           <DispatchStatus key={url} status={statusFor(url)} p={p} />
         ))
       }
-      disabled={(item) => disabled(item) || !!statusFor(item.url)?.busy}
+      disabled={(item) => {
+        const status = statusFor(item.url);
+        return disabled(item) || !!status?.busy || !!status?.awaitingSync || status?.state === 'uncertain';
+      }}
       session={(i) => sessions.get(i.id)}
       checking={checking}
       open={open}

@@ -1,7 +1,7 @@
 import type { Report } from './acceptance';
 import { useSyncExternalStore } from 'react';
 import { labels, type Task } from '../shared/model';
-import { LaunchError, type Made } from './launch';
+import { LaunchError, type Made, type LaunchApi, type Site, type Preset, type Job } from './launch';
 import type { PreparedReply, ReplyApi } from './reply-api';
 
 type Dispatch = {
@@ -74,6 +74,20 @@ export class Dispatches {
     this.listeners.forEach((fn) => fn());
   }
 
+  launch(keys: string[], api: LaunchApi, site: Site, preset: Preset, job: Job, testUrls: string[]) {
+    return this.start(
+      keys,
+      async (phase) => ({
+        state: 'sent',
+        text: '已派发到新会话',
+        token: testUrls.length ? job.key : undefined,
+        testUrls,
+        made: await api.start(site, preset, job, phase),
+      }),
+      keys.length === 1 ? { key: job.key, host: site.host.id, preset: preset.id } : undefined,
+    );
+  }
+
   send(
     keys: string[],
     api: ReplyApi,
@@ -109,7 +123,7 @@ export function progress(record: Dispatch, tasks: Task[]) {
     };
   const task = made?.agentId && tasks.find((t) => t.hostId === made.hostId && t.id === made.agentId);
   if (!task || task.stale || task.warning || (task.revision === record.previous && task.bucket !== 'running'))
-    return { text: text + ' · 会话状态待同步', busy: false, warning: false };
+    return { text: text + ' · 会话状态待同步', busy: false, awaitingSync: true, warning: false };
   if (record.token) {
     const busy = task.bucket === 'running';
     const state = busy
