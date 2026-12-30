@@ -7,8 +7,7 @@ import {
   type PluginClientContext,
   type PluginComposerItemProps,
 } from '@getpaseo/plugin/client';
-import { usePalette } from './theme';
-import { Button } from './ui';
+import { Action } from '@getpaseo/plugin/client/ui';
 import { sendWrapup, matchesComposer } from './wrapup-target';
 
 export function wrapupComposer(client: PluginClientContext) {
@@ -37,72 +36,57 @@ export function wrapupComposer(client: PluginClientContext) {
     }, [agentId]);
     return null;
   }
-  function Action({
-    agentId,
-    composer,
-    theme,
-  }: {
-    agentId: string;
-    composer: PluginComposer;
-    theme: PluginComposerItemProps['theme'];
-  }) {
-    const p = usePalette(theme);
+  function WrapupAction({ agentId, composer }: { agentId: string; composer: PluginComposer }) {
     const bound = useComposers({ agentId });
     const lock = useRef(false);
-    const [message, setMessage] = useState('');
+    const [sent, setSent] = useState(false);
     useEffect(() => {
-      if (!message || message === '发送中…') return;
+      if (!sent) return;
       const timer = setTimeout(() => {
         lock.current = false;
-        setMessage('');
+        setSent(false);
       }, 5000);
       return () => clearTimeout(timer);
-    }, [message]);
+    }, [sent]);
     if (!matchesComposer(composer, bound)) return null;
-    async function send(id: string) {
-      if (lock.current) return;
-      lock.current = true;
-      setMessage('发送中…');
-      try {
-        await sendWrapup(client, id, composer, bound);
-        setMessage('收尾已发送');
-      } catch (error) {
-        setMessage(error instanceof Error ? error.message.split('\n')[0] : '发送结果待核对');
-      }
-    }
+    // Paseo supplies the toolbar icon, tooltip, overflow row and pending/error feedback.
     return (
-      <Button
-        label={message || '收尾归档'}
-        icon="archive"
-        small
-        kind="ghost"
-        p={p}
-        disabled={!!message}
-        onPress={() => void send(agentId)}
+      <Action
+        title={sent ? '收尾已发送' : '收尾归档'}
+        icon={sent ? 'Check' : 'Archive'}
+        disabled={sent}
+        onPress={async () => {
+          if (lock.current) return;
+          lock.current = true;
+          try {
+            await sendWrapup(client, agentId, composer, bound);
+            setSent(true);
+          } catch (error) {
+            lock.current = false;
+            throw error;
+          }
+        }}
       />
     );
   }
-  function Toolbar({
-    theme,
-    candidates,
-  }: Pick<PluginComposerItemProps, 'theme'> & { candidates: readonly string[] }) {
+  function Toolbar({ candidates }: { candidates: readonly string[] }) {
     const composer = useComposer();
     if (composer.context !== 'agent') return null;
     return (
       <>
         {candidates.map((id) => (
-          <Action key={id} agentId={id} composer={composer} theme={theme} />
+          <WrapupAction key={id} agentId={id} composer={composer} />
         ))}
       </>
     );
   }
-  function Wrapup({ theme }: PluginComposerItemProps) {
+  function Wrapup() {
     const candidates = useSyncExternalStore(subscribe, () => ids);
-    return <Toolbar theme={theme} candidates={candidates} />;
+    return <Toolbar candidates={candidates} />;
   }
-  function Legacy({ theme, host }: PluginComposerItemProps) {
+  function Legacy({ host }: PluginComposerItemProps) {
     const agents = useAgents({ hosts: [host.id], where: (a) => !a.background });
-    return <Toolbar theme={theme} candidates={agents.map((a) => a.id)} />;
+    return <Toolbar candidates={agents.map((a) => a.id)} />;
   }
   // The minimum supported SDK predates addComposerPillItem.
   const host = client as PluginClientContext & {
