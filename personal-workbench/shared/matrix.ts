@@ -5,12 +5,13 @@ const glyphs:Record<string,string>={
  '4':'00010001100101010010111110001000010','5':'11111100001111000001000011000101110',
  '6':'00110010001000011110100011000101110','7':'11111000010001000100010000100001000',
  '8':'01110100011000101110100011000101110','9':'01110100011000101111000010001001100',
+ '—':'00000000000000011111000000000000000',
 };
 export const GLYPH_WIDTH=5,GLYPH_HEIGHT=7;
 
-/** Lit cells of a number in 5×7 glyphs, one empty column between digits. */
-export function digitCells(value:number,scale=1){
- const cells:Array<[number,number]>=[],text=String(Math.max(0,Math.floor(value)));
+/** Lit cells of a number in 5×7 glyphs, one empty column between digits; null (not read yet) is a dash. */
+export function digitCells(value:number|null,scale=1){
+ const cells:Array<[number,number]>=[],text=value===null?'—':String(Math.max(0,Math.floor(value)));
  [...text].forEach((digit,n)=>{
   const left=n*(GLYPH_WIDTH+1)*scale;
   [...glyphs[digit]].forEach((bit,i)=>{

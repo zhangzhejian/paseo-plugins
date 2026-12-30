@@ -11,6 +11,8 @@ test('数字按 5×7 字形排布，放大后占用整数倍格子',()=>{
  assert.deepEqual([large.width,large.height],[33,21]);
  assert.equal(large.cells.length,one.cells.length*9);
  for(let n=0;n<10;n++)assert.ok(digitCells(n).cells.length>6,`数字 ${n} 有字形`);
+ // 还没读到数据时画一横，和一位数同宽，数字到了不挪位置。
+ const unread=digitCells(null);assert.equal(unread.width,digitCells(0).width);assert.deepEqual(unread.cells.map(([,y])=>y),[3,3,3,3,3]);
 });
 test('等待时长刻度等距，现在在一端，30 天以上在另一端',()=>{
  const last=waitTicks.length-1;

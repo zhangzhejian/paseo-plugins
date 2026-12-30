@@ -23,14 +23,14 @@ type Counts=Record<Kind,number>;
 const empty=():Counts=>({needs:0,release:0,running:0,other:0});
 const sum=(c:Counts)=>kinds.reduce((n,k)=>n+c[k],0);
 
-export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,host,localHost,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){
+export function Cockpit({tasks,hosts,now,p,kindOf,loading=false,next,onOpen,onShow,liveTokens,host,localHost,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){
  const root=useRef<View>(null),[width,onWidth]=useOwnWidth(root),two=width>=900,wide=width>=620;
  const counts=empty(),projects=new Map<string,Counts>(),perHost=new Map<string,Counts>();
  for(const t of tasks){
   const kind=kindOf(t),project=projects.get(projectOf(t))??empty(),host=t.hostId??(hosts.length===1?hosts[0].id:''),device=perHost.get(host)??empty();
   counts[kind]++;project[kind]++;device[kind]++;projects.set(projectOf(t),project);perHost.set(host,device);
  }
- const total=tasks.length,color=(kind:Kind)=>tone(kindBucket[kind],p).mark;
+ const total=tasks.length,needs=loading&&!counts.needs?null:counts.needs,color=(kind:Kind)=>tone(kindBucket[kind],p).mark;
  const ordered=kinds.flatMap(kind=>tasks.filter(t=>kindOf(t)===kind).sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt)));
  const signature=JSON.stringify([ordered.map(t=>[taskKey(t),t.updatedAt,kindOf(t),stateLabel(t),headline(t)]),p.dark]);
  const dots=useMemo<MatrixItem[]>(()=>ordered.map(t=>({key:taskKey(t),updatedAt:t.updatedAt,color:color(kindOf(t)),live:kindOf(t)==='running',title:plain(headline(t)),note:`${stateLabel(t)} · ${projectName(t)} · ${age(t.updatedAt,now)}`})),[signature]);
@@ -50,12 +50,12 @@ export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,
     <Text style={{...type.code,color:x.counts.needs?tone('decision',p).text:p.faint,width:40,textAlign:'right'}}>{x.counts.needs}</Text><Text style={{...type.code,color:p.sub,width:30,textAlign:'right'}}>{x.total}</Text>
    </Pressable>)}
    {table.length>10&&<Text style={{...type.meta,color:p.muted,paddingHorizontal:8,paddingTop:6}}>另有 {table.length-10} 个项目，可在筛选里查看。</Text>}
-   {!table.length&&<Text style={{...type.meta,color:p.muted,paddingHorizontal:8}}>当前范围没有会话。</Text>}
+   {!table.length&&<Text style={{...type.meta,color:p.muted,paddingHorizontal:8}}>{loading?'正在核对会话…':'当前范围没有会话。'}</Text>}
   </View>
  </Pane>;
  const devices=hosts.length>1&&<Pane title="设备" p={p} last>
   <View style={{marginHorizontal:-8}}>{hosts.map(h=>{const c=perHost.get(h.id)??empty();return <Pressable key={h.id} accessibilityRole="button" accessibilityLabel={`设备：${h.label}`} onPress={()=>onShow({host:h.id})} style={state=>({...hover(state),flexDirection:'row',alignItems:'center',gap:9,height:30,paddingHorizontal:8,borderRadius:5})}>
-   <HostDot host={h} p={p}/><Text numberOfLines={1} style={{color:p.ink,fontSize:13,lineHeight:18,flex:1,minWidth:0}}>{h.label}</Text><Text style={{...type.code,color:p.muted}}>{h.status==='online'?'':`${hostWords[h.status]} · `}{c.needs?<Text style={{color:tone('decision',p).text}}>{c.needs} 在等你 · </Text>:''}{sum(c)} 个</Text>
+   <HostDot host={h} p={p}/><Text numberOfLines={1} style={{color:p.ink,fontSize:13,lineHeight:18,flex:1,minWidth:0}}>{h.label}</Text><Text style={{...type.code,color:p.muted}}>{/* 刚回来核对缓存时只变圆点，不插进文字。 */h.status==='online'||h.status==='cached'?'':`${hostWords[h.status]} · `}{c.needs?<Text style={{color:tone('decision',p).text}}>{c.needs} 在等你 · </Text>:''}{sum(c)} 个</Text>
   </Pressable>;})}</View>
  </Pane>;
 
@@ -72,7 +72,7 @@ export function Cockpit({tasks,hosts,now,p,kindOf,next,onOpen,onShow,liveTokens,
      {!!next&&<Button label="处理下一件" trailing="right" onPress={()=>onOpen(next)} p={p} kind="primary" small/>}
     </View>
    </View>
-   <WaitMatrix value={counts.needs} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
+   <WaitMatrix value={needs} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={needs===null?'正在核对会话':`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
   </View>
   <TokenPanes source={liveTokens??none} host={host} localHost={localHost} narrowed={narrowed} width={width} openAgent={openSession} p={p}/>
   {two&&devices?<View style={{flexDirection:'row'}}><View style={{flex:3,minWidth:0,borderRightWidth:1,borderRightColor:p.line}}>{projectTable}</View><View style={{flex:2,minWidth:0}}>{devices}</View></View>:<>{projectTable}{devices}</>}

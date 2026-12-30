@@ -38,7 +38,8 @@ function BoardContent(props:BoardProps){
   const [saved]=useState(()=>props.focus?undefined:ui&&{...ui});
   const pending=useRef(saved?.selection);
   const restoreY=useRef(saved?.y??0);
-  const [tab,setTab]=useState<Tab>(props.initialTab??props.focus?.tab??saved?.tab??'needs'),[scope,setScope]=useState(saved?.scope??everything),[filtersOpen,setFiltersOpen]=useState(saved?.filtersOpen??false);
+  // 从会话回来停在离开时的分页；没有记录时打开指挥舱。
+  const [tab,setTab]=useState<Tab>(props.initialTab??props.focus?.tab??saved?.tab??'home'),[scope,setScope]=useState(saved?.scope??everything),[filtersOpen,setFiltersOpen]=useState(saved?.filtersOpen??false);
   useEffect(()=>{if(ui)Object.assign(ui,{tab,scope,filtersOpen});},[ui,tab,scope,filtersOpen]);
   const resetScroll=()=>{
     restoreY.current=0;
@@ -145,8 +146,13 @@ function BoardContent(props:BoardProps){
     // 换分页就从头看起：列表回到顶部，宽屏打开第一个会话；没发出的回复草稿另外存着，不会丢。
     setTab(next);setDetailError('');drop();resetScroll();
   };
-  /** 从指挥舱或别的页面打开一个会话：切到它所在的分页再打开。 */
-  const reveal=(t:Task)=>{setTab(kind(t));void select(t);};
+  /** 从指挥舱或别的页面打开一个会话：切到它所在的分页再打开；它的设备还在核对缓存时，核对完再打开。 */
+  const reveal=(t:Task)=>{
+    setTab(kind(t));
+    if(!checking(t)){void select(t);return;}
+    drop();
+    pending.current={key:taskKey(t),hostId:t.hostId,auto:false};
+  };
   const wanted=props.focus,target=wanted?.key?tasks.find(t=>taskKey(t)===wanted.key):undefined,shown=useRef(0);
   useEffect(()=>{if(!wanted||wanted.key&&!target||shown.current===wanted.at)return;shown.current=wanted.at;resetScroll();setScope(everything);if(target)reveal(target);else{setTab(wanted.tab??'needs');drop();}},[wanted?.at,!!target]);
   // 详情可能要等远程设备返回，所以等选中项真正变化后再把那一行滚进视野。
@@ -158,7 +164,7 @@ function BoardContent(props:BoardProps){
 
   const counts:Record<Kind,number>={needs:0,release:0,running:0,other:0};
   for(const t of scoped)counts[kind(t)]++;
-  const tabs=[...kinds.map(key=>({key:key as Tab,text:kindLabels[key],count:counts[key]})),{key:'all' as Tab,text:'全部',count:scoped.length},{key:'home' as Tab,text:'指挥舱'}];
+  const tabs=[{key:'home' as Tab,text:'指挥舱'},...kinds.map(key=>({key:key as Tab,text:kindLabels[key],count:counts[key]})),{key:'all' as Tab,text:'全部',count:scoped.length}];
   useHotkeys(root,{
     j:walking?()=>step(nextTask):undefined,k:walking?()=>step(previousTask):undefined,
     o:selected&&!dashboard&&!latestSelected?.stale&&(wide||covered)?()=>openAgent(selected.id,selected.hostId):undefined,
@@ -229,7 +235,7 @@ function BoardContent(props:BoardProps){
         onContentSizeChange={(_,height)=>{content.current=height;restoreScroll();}}
         scrollEventThrottle={16}
         onScroll={e=>{/* 滚动刚停就切走时，页面关掉后还会收到一次，这时量到的高度是 0。 */if(ui&&!restoreY.current&&e.nativeEvent.layoutMeasurement.height)ui.y=Math.max(0,e.nativeEvent.contentOffset.y);}} style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
-        {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} localHost={props.localHost} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
+        {dashboard?<FusionHome loading={loading} liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} localHost={props.localHost} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={groupsOf('needs')[0]?.tasks[0]} onOpen={reveal}
           onShow={({kind,...to})=>{patch(to);show(kind??'all');}}/>:list}
       </ScrollView>
       {beside&&<View style={{flex:1.3,minWidth:0,borderLeftWidth:1,borderLeftColor:p.line}}>{detailPane??<View style={{flex:1,alignItems:'center',justifyContent:'center',padding:24}}><Text style={{color:p.muted,...type.body,textAlign:'center'}}>{opening?'正在读取会话…':'从左侧选择一个会话。'}</Text></View>}</View>}

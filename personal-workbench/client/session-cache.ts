@@ -1,6 +1,7 @@
 import {Dispatches} from './dispatch';
 import {PageMemory} from './page-memory';
 import type {Cards} from './handoff-bridge';
+import type {DeviceTokens} from './use-tokens';
 import type {Tab} from './board';
 import type {Scope} from '../shared/views';
 
@@ -21,6 +22,8 @@ export class SessionCache {
  readonly ui:ReturnState={pane:0,y:0};
  readonly pages=new PageMemory();
  cards:Cards={};
+ /** 指挥舱的 Token 数据：从会话回来先显示上次的数。 */
+ readonly tokens:{current:Record<string,DeviceTokens>}={current:{}};
  private boards=new Map<string,{board:Board;used:number}>();
  readonly observations:ObservationCache=new Map();
  constructor(private now=Date.now){}
