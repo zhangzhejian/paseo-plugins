@@ -1,3 +1,5 @@
+import { businessReader } from './business';
+import { businessRead } from '../shared/business';
 import { Plans } from './inbox-plans';
 import { plansRead, plansWrite } from '../shared/inbox-desk';
 import { execFile } from 'node:child_process';
@@ -286,6 +288,8 @@ export class Inbox {
   }
 }
 export function registerInbox(server: PluginServerContext, file: string) {
+  const business = businessReader(dirname(file) + '/business-source.json', run);
+  server.handle(businessRead, ({ force }) => business(force));
   const inbox = new Inbox(file);
   const plans = new Plans(file + '.plans.json');
   server.handle(plansRead, async ({ offset }) => (await plans.read()).slice(offset, offset + 10));

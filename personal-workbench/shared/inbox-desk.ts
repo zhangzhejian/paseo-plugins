@@ -66,10 +66,32 @@ export function describeGroup(items: Item[], now: Date, plans: Map<string, Plan>
               ? '待验证'
               : '其他事项';
   const focus = schedule?.kind === '关注';
+  const sessions = items.filter((i) => i.source === 'Paseo' && !i.stale);
+  const running = sessions.filter((i) => i.tags.includes('进行中')).length;
+  const parallel = running > 1 ? running : 0;
+  const pending = sessions.filter((i) => i.tags.some((t) => t === '待你决定' || t === '待你操作')).length;
+  const insight =
+    pending > 1
+      ? `同一事项有 ${pending} 个会话在等你，先核对能否一起答复`
+      : parallel
+        ? `同一事项有 ${parallel} 个会话进行中，派发前核对分工`
+        : primary.source === 'GitHub' &&
+            sessions.some((i) => i.tags.includes('已交付')) &&
+            review &&
+            !running &&
+            !urgent &&
+            !waiting &&
+            !paused &&
+            !later
+          ? '会话已交付，Issue 仍开放，请核对验收证据'
+          : '';
   const today =
     urgent ||
     focus ||
-    (!paused && !waiting && !later && (days === 0 || (review && days < 0 && stage !== '观察中')));
+    (!paused &&
+      !waiting &&
+      !later &&
+      (days === 0 || parallel > 0 || (review && days < 0 && stage !== '观察中')));
   const project = projectName(primary.project);
   // 这些前缀已经由标签和分页表达，标题里不再重复。
   const clean = primary.title.replace(/^\[(以后|可选|等外部)\]\s*/, '').replace(/^生产验收\s*[：:·]\s*/, '');
@@ -115,6 +137,8 @@ export function describeGroup(items: Item[], now: Date, plans: Map<string, Plan>
                   : '查看来源，确认下一步';
   return {
     items,
+    insight,
+    parallel,
     key,
     tags,
     title,

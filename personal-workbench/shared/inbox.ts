@@ -11,6 +11,9 @@ export const itemSchema = z.object({
   due: z.string(),
   created: z.string().optional(),
   tags: z.array(z.string()),
+  linkReason: z.enum(['short', 'full']).optional(),
+  originalTitle: z.string().optional(),
+  stale: z.boolean().optional(),
   revision: z.string(),
 });
 export type Item = z.infer<typeof itemSchema>;
@@ -50,6 +53,8 @@ export function sessionItem(t: Task): Item {
     id: JSON.stringify([t.hostId, t.id]),
     revision: t.revision,
     title: t.taskTitle || t.title,
+    originalTitle: t.title,
+    stale: t.stale,
     project: t.project || t.workspace,
     url: '',
     due: '',
@@ -72,25 +77,29 @@ export function groupItems(items: Item[]) {
     }
   for (const i of items)
     if (i.source !== 'GitHub') {
-      const refs = [
-        ...i.title.matchAll(
-          /(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|(?:([\w.-]+\/[\w.-]+))?#)(\d+)\b/g,
-        ),
-      ];
-      let key = i.id;
-      if (refs.length === 1) {
-        const [, urlRepo, repo, num] = refs[0],
-          full = urlRepo || repo || (/^[\w.-]+\/[\w.-]+$/.test(i.project) ? i.project : '');
-        const candidates = lookup.get((projectName(i.project) + '#' + num).toLowerCase());
-        const id = full
-          ? 'gh:' + full.toLowerCase() + '#' + num
-          : candidates?.size === 1
-            ? [...candidates][0]
-            : '';
-        if (id && groups.has(id)) key = id;
+      // 光凭多个编号不能判定为同一事项。重复引用同一个 Issue 只计一次。
+      const ids = new Set<string>();
+      let uncertain = false,
+        inferred = false;
+      for (const title of new Set([i.title, i.originalTitle || ''])) {
+        for (const m of title.matchAll(
+          /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\b|(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/gi,
+        )) {
+          const num = m[2] || m[4];
+          const full = m[1] || m[3] || (/^[\w.-]+\/[\w.-]+$/.test(i.project) ? i.project : '');
+          const candidates = lookup.get((projectName(i.project) + '#' + num).toLowerCase());
+          if (full) ids.add('gh:' + full.toLowerCase() + '#' + num);
+          else if (candidates?.size === 1) {
+            inferred = true;
+            ids.add([...candidates][0]);
+          } else uncertain = true;
+        }
       }
+      const [id] = ids;
+      const linked = !uncertain && ids.size === 1 && groups.has(id);
+      const key = linked ? id : i.id;
       const group = groups.get(key) ?? [];
-      group.push(i);
+      group.push(linked ? { ...i, linkReason: inferred ? 'short' : 'full' } : i);
       groups.set(key, group);
     }
   return [...groups.values()];

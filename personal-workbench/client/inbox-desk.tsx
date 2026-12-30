@@ -45,6 +45,7 @@ import {
 type Props = {
   p: Palette;
   groups: Item[][];
+  business: ReactNode;
   now: Date;
   busy: boolean;
   form: ReactNode;
@@ -108,6 +109,7 @@ function rank(g: Group) {
 export function InboxDesk({
   p,
   groups,
+  business,
   now,
   busy,
   form,
@@ -215,8 +217,11 @@ export function InboxDesk({
         { title: '今天到期', rows: rest.filter((g) => g.today && !g.urgent && !g.focus && !!g.age) },
         {
           title: '建议核查',
-          note: '按标签筛选，最多 5 条',
-          rows: rest.filter((g) => g.today && !g.urgent && !g.focus && !g.age).slice(0, 5),
+          note: '优先显示多会话并行的事项，最多 5 条',
+          rows: rest
+            .filter((g) => g.today && !g.urgent && !g.focus && !g.age)
+            .sort((a, b) => b.parallel - a.parallel)
+            .slice(0, 5),
         },
       ];
     }
@@ -401,11 +406,16 @@ export function InboxDesk({
           >
             {title}
           </Text>
+          {!!g.insight && <Text style={{ ...type.meta, color: p.sub }}>{g.insight}</Text>}
           {progress(g.items)}
           <View style={{ ...row, justifyContent: 'space-between' }}>
             <Text numberOfLines={1} style={{ ...type.meta, color: p.sub, flex: 1, minWidth: 0 }}>
               <Text style={{ ...type.code, color: p.muted }}>
-                {[view === '全部' ? g.status : '', g.project, ...g.items.map((i) => sourceLabel(i, asCard))]
+                {[
+                  view === '全部' ? g.status : '',
+                  g.project,
+                  ...new Set(g.items.map((i) => sourceLabel(i, asCard))),
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </Text>
@@ -433,13 +443,18 @@ export function InboxDesk({
             {titleOf(g)}
           </Text>
           <Text style={{ ...type.body, color: p.muted }}>
-            下一步：{g.action}
+            {g.insight || g.action}
             {g.paused && g.schedule ? `，${shortDate(g.schedule.until)} 恢复提醒` : ''}
           </Text>
         </View>
         {g.items.length > 1 ? (
           <Section title={g.items.length + ' 条来源记录'} p={p} gap={0}>
-            <Text style={muted}>按标题与编号关联，请核对原文。各来源单独操作。</Text>
+            <Text style={muted}>
+              {g.items.some((i) => i.linkReason === 'short')
+                ? '含项目短名推断，请核对仓库。'
+                : '按仓库和 Issue 编号关联。'}
+              各来源单独操作。
+            </Text>
             {g.items.map((i) => (
               <View
                 key={i.id}
@@ -669,6 +684,7 @@ export function InboxDesk({
   let left = limit;
   const listing = (
     <RememberedScroll id="inbox.list" of={listed} style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+      {view === '今日关注' && !filtered && business}
       {!!waiting && (
         <Pressable
           accessibilityRole="button"
