@@ -8,7 +8,8 @@ import {taskKey,type Observation} from '../shared/fleet';
 const hosts=[{serverId:'local',label:'本机',status:'online'},{serverId:'remote-a',label:'开发服务器',status:'online'},{serverId:'remote-b',label:'测试服务器',status:'online'}];
 const titles:Record<string,string>={local:'本机任务','remote-a':'开发机任务','remote-b':'测试机任务'};
 const records=new Map<string,{version:number;annotation:ReturnType<typeof emptyAnnotation>}>();
-const raw=(hostId:string)=>({id:'same-id',title:titles[hostId],cwd:'/repo',provider:'codex',status:'idle',updatedAt:'2026-11-30T01:00:00Z',lastUserMessageAt:'2026-11-30T00:00:00Z',attentionReason:'finished'});
+const businessDemo=new URLSearchParams(location.search).has('business');
+const raw=(hostId:string)=>({id:'same-id',title:businessDemo?'核对 demo/studio#100':titles[hostId],cwd:'/repo',provider:'codex',status:businessDemo?'running':'idle',updatedAt:'2026-11-30T01:00:00Z',lastUserMessageAt:'2026-11-30T00:00:00Z',attentionReason:'finished'});
 function task(o:Observation):Task{const revision=o.hostId+'-round-1',record=records.get(JSON.stringify([o.hostId,o.id]))??{version:0,annotation:emptyAnnotation()};return {...o,revision,...record,...classify({...o,accepted:record.annotation.accepted}),summary:footer(o.reply)?.summary||''};}
 function observation(hostId:string):Observation{const a=raw(hostId);return {hostId,hostLabel:hosts.find(h=>h.serverId===hostId)!.label,id:a.id,title:a.title,workspace:a.cwd,provider:a.provider,status:a.status,updatedAt:a.updatedAt,lastUserMessageAt:a.lastUserMessageAt,permission:false,error:false,background:false,reply:'【已完成】测试交付：尚未上线',source:'same-id · seq 2',warning:''};}
 let external=[
@@ -50,6 +51,7 @@ const rpc:Record<string,(input:any)=>Promise<any>>={
  'workbench.reply.sent':async()=>({state:'sent'}),
  // 加 ?cards 后本机会话带一张交接卡；平时不提供，和没装新版插件的主机一样。
  ...(new URLSearchParams(location.search).has('cards')?{'workbench.handoff.read':async({agentIds}:{agentIds:string[]})=>Object.fromEntries(agentIds.map(id=>[id,[{agentId:id,turnId:null,at:raw('local').updatedAt,source:'tool',provider:'codex',card:{status:'decide',headline:'导出改好了，上线时间要你定',request:'修复导出',done:[],notDone:[],decisions:[{question:'什么时候上线？',context:'只改了导出。',options:[{label:'A',action:'今晚上线',cost:'无',risk:'无'},{label:'B',action:'明天上线',cost:'晚一天',risk:'无'}],recommend:'A',reason:'改动小',ifNoReply:'等你回复'}],actions:[],parked:[],terms:[],carryOver:[]}}]]))}:{}),
+ 'inbox.business':async()=>new URLSearchParams(location.search).has('business')?[{name:'小店履约（演示）',summary:'已兑换 12 · 已发码 3 · 已发货 1 · 三类实付 ¥1600.00',detail:'2 笔发码已满 7 天仍无兑换时间，先核对回填，再安排跟进。仅演示数据。',at:Date.now(),url:''}]:[],
  'inbox.plans':async input=>plans.slice(input.offset,input.offset+10),
  'inbox.arrange':async input=>{plans=plans.filter(x=>!input.ids.includes(x.id));if(input.kind!=='恢复')plans.push(...input.ids.map((id:string)=>({id,kind:input.kind,until:input.until})));return true},
  'workbench.prod.read':prodPreview,

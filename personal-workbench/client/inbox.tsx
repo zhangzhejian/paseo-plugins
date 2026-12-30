@@ -1,3 +1,4 @@
+import { Business } from './business';
 import { acceptanceIssue, inboxPrompt, scopeNotice } from './acceptance';
 import { newKey } from './launch';
 import { useDispatches, type Dispatches } from './dispatch';
@@ -614,6 +615,7 @@ export function InboxView({
   return (
     <InboxDesk
       p={p}
+      business={visible && active ? <Business p={p} tick={tick} /> : null}
       groups={groups}
       now={now}
       busy={busy}
