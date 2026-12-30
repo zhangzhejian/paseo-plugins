@@ -71,7 +71,7 @@ function BoardContent(props:BoardProps){
   const groupsOf=(key:Tab):SessionGroup[]=>{
     if(key==='home')return [];
     if(key==='needs')return buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'||!g.tasks.length?[]:[{key:g.group,title:g.label,...faces[g.group],tasks:g.tasks}]);
-    const list=sortTasks(key==='all'?scoped:scoped.filter(t=>kind(t)===key),scope.sort);
+    const list=sortTasks(key==='all'?scoped:scoped.filter(t=>kind(t)===key),scope.sort,checking);
     if(scope.sort!=='project')return list.length?[{key,tasks:list}]:[];
     return [...new Set(list.map(projectOf))].map(project=>({key:project,title:baseName(project),tasks:list.filter(t=>projectOf(t)===project)}));
   };
@@ -228,7 +228,7 @@ function BoardContent(props:BoardProps){
         onLayout={e=>{viewport.current=e.nativeEvent.layout.height;restoreScroll();}}
         onContentSizeChange={(_,height)=>{content.current=height;restoreScroll();}}
         scrollEventThrottle={16}
-        onScroll={e=>{if(ui&&!restoreY.current&&viewport.current)ui.y=Math.max(0,e.nativeEvent.contentOffset.y);}} style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
+        onScroll={e=>{/* 滚动刚停就切走时，页面关掉后还会收到一次，这时量到的高度是 0。 */if(ui&&!restoreY.current&&e.nativeEvent.layoutMeasurement.height)ui.y=Math.max(0,e.nativeEvent.contentOffset.y);}} style={{flex:1,minWidth:0}} contentContainerStyle={{width:'100%',...(dashboard?{maxWidth:1480,alignSelf:'center',padding:narrow?12:16}:{})}} keyboardShouldPersistTaps="handled">
         {dashboard?<FusionHome liveTokens={props.liveTokens} host={scope.host===everything.host?undefined:scope.host} localHost={props.localHost} narrowed={!!(scope.project||scope.label||scope.query)} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} next={buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'?[]:g.tasks).find(t=>!t.stale)} onOpen={reveal}
           onShow={({kind,...to})=>{patch(to);show(kind??'all');}}/>:list}
       </ScrollView>

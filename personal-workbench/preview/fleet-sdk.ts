@@ -41,19 +41,22 @@ async function createWorkspace(hostId:string,{onEvent,...input}:any){
  created.push(task({...observation(hostId),id:agent.id,title:input.title,workspace:'botlearn-course',status:'running',reply:''}));
  return workspace;
 }
+/** window.__saveDelay 让保存验收记录慢下来，用来检查保存途中离开页面。 */
 const reviews:unknown[]=[];
 const synced={busy:false,error:'',at:Date.now()};
 const rpc:Record<string,(input:any)=>Promise<any>>={
  'workbench.reply.read':async()=>null,
  'workbench.reply.claim':async()=>({messageId:'preview-dispatch'}),
  'workbench.reply.sent':async()=>({state:'sent'}),
+ // 加 ?cards 后本机会话带一张交接卡；平时不提供，和没装新版插件的主机一样。
+ ...(new URLSearchParams(location.search).has('cards')?{'workbench.handoff.read':async({agentIds}:{agentIds:string[]})=>Object.fromEntries(agentIds.map(id=>[id,[{agentId:id,turnId:null,at:raw('local').updatedAt,source:'tool',provider:'codex',card:{status:'decide',headline:'导出改好了，上线时间要你定',request:'修复导出',done:[],notDone:[],decisions:[{question:'什么时候上线？',context:'只改了导出。',options:[{label:'A',action:'今晚上线',cost:'无',risk:'无'},{label:'B',action:'明天上线',cost:'晚一天',risk:'无'}],recommend:'A',reason:'改动小',ifNoReply:'等你回复'}],actions:[],parked:[],terms:[],carryOver:[]}}]]))}:{}),
  'inbox.plans':async input=>plans.slice(input.offset,input.offset+10),
  'inbox.arrange':async input=>{plans=plans.filter(x=>!input.ids.includes(x.id));if(input.kind!=='恢复')plans.push(...input.ids.map((id:string)=>({id,kind:input.kind,until:input.until})));return true},
  'workbench.prod.read':prodPreview,
  'workbench.daily.read':async({kind}:{kind:string})=>({at:Date.now(),busy:false,error:'',rows:[0,1,2,3,4,6].map(i=>({session:kind==='nightly'?undefined:{agentId:kind+'-'+i,serverId:i?'unavailable':'remote-a',source:kind==='review'?'owner':'matched'},day:new Date(Date.now()+28800000-i*86400000).toISOString().slice(0,10),state:kind==='nightly'?i===3?'attention':'ok':i===0||i===4?'attention':i===6?'pending':'ok',detail:kind==='review'?'审查完成 · 修复完成 · 验收'+(i===0||i===4?'部分完成':'完成'):kind==='patrol'?i===0||i===4?'9/10 项通过 · 评审完成 · 虚拟学员停止尝试':'10/10 项通过 · 评审完成':i===3?'05:48 · 定时 · 接口失败 · 页面通过':'05:48 · 定时 · 接口通过 · 页面通过',...(kind==='nightly'?{url:'https://github.com/botlearn-ai/botlearn-course/actions/runs/'+(1000-i)}:{})}))}),
  'inbox.read':async()=>({items:external,more:false,generation:0,github:synced,lark:synced}),
  'inbox.finish':async input=>{external=external.filter(x=>x.id!==input.id);return {done:true}},
- 'inbox.review':async input=>{const r={...external.find(x=>x.id===input.id),...input,at:new Date().toISOString()};reviews.unshift(r);return r},
+ 'inbox.review':async input=>{await new Promise(r=>setTimeout(r,(window as any).__saveDelay??0));const r={...external.find(x=>x.id===input.id),...input,at:new Date().toISOString()};reviews.unshift(r);return r},
  'inbox.history':async input=>reviews.slice(input.offset,input.offset+3),
  'workbench.tokens.snapshot':async input=>{const ms=Number(new URLSearchParams(location.search).get('tokenDelay')??0);if(ms)await new Promise(r=>setTimeout(r,ms));return tokenSnapshot('local',input.range);},
  'workbench.tokens.live':async input=>{(window as any).__tokenLiveReads=((window as any).__tokenLiveReads??0)+1;return tokenLive('local',input.windowMinutes);},

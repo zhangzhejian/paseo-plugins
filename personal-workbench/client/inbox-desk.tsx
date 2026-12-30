@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View, type TextInput } from 'react-native';
+import { Pressable, Text, View, type TextInput } from 'react-native';
 import { useRpc } from '@getpaseo/plugin/client';
 import {
   ages,
@@ -16,7 +16,9 @@ import { kindOf } from '../shared/handoff-view';
 import type { Item } from '../shared/inbox';
 import type { Bucket, Task } from '../shared/model';
 import { Glyph, Icon, type Mark } from './icons';
+import { useRemembered, useRememberedRef } from './page-memory';
 import { PageStatus, type Source } from './page-status';
+import { RememberedScroll } from './remembered-scroll';
 import { revealActiveRow } from './task-row';
 import { ask, headline, plain } from './task-text';
 import { tone, type, web, type Palette } from './theme';
@@ -60,6 +62,7 @@ type Props = {
   dispatch: (items: Item[]) => void;
   disabled: (i: Item) => boolean;
   session: (i: Item) => Task | undefined;
+  checking: (t: Task) => boolean;
   open: (t: Task) => void;
   /** 去工作收件箱处理这个会话；不带会话时只打开「在等你」。 */
   inbox: (t?: Task) => void;
@@ -120,27 +123,28 @@ export function InboxDesk({
   dispatch,
   disabled,
   session,
+  checking,
   open,
   inbox,
 }: Props) {
   const read = useRpc(plansRead),
     write = useRpc(plansWrite);
-  const [plans, setPlans] = useState(new Map<string, Plan>()),
+  const [plans, setPlans] = useRemembered('inbox.plans', () => new Map<string, Plan>()),
     [problem, setProblem] = useState(''),
-    [saving, setSaving] = useState(false);
-  const [view, setView] = useState<ViewName>('今日关注'),
-    [scope, setScope] = useState(everything),
-    [chosen, choose] = useState(''),
-    [filtersOpen, showFilters] = useState(false),
-    [limit, setLimit] = useState(40);
-  const [checked, check] = useState<string[]>([]),
-    [batch, setBatch] = useState(false);
+    [saving, setSaving] = useRemembered('inbox.saving', false);
+  const [view, setView] = useRemembered<ViewName>('inbox.view', '今日关注'),
+    [scope, setScope] = useRemembered('inbox.scope', everything),
+    [chosen, choose] = useRemembered('inbox.chosen', ''),
+    [filtersOpen, showFilters] = useRemembered('inbox.filtersOpen', false),
+    [limit, setLimit] = useRemembered('inbox.limit', 40);
+  const [checked, check] = useRemembered<string[]>('inbox.checked', []),
+    [batch, setBatch] = useRemembered('inbox.batch', false);
   const root = useRef<View>(null),
     search = useRef<TextInput>(null),
     [width, onWidth] = useOwnWidth(root);
-  const list = useRef<ScrollView>(null),
-    detail = useRef<ScrollView>(null),
-    version = useRef(0);
+  // 分页或筛选变了，列表和看板从头看起。
+  const version = useRememberedRef('inbox.version', 0),
+    listed = JSON.stringify([view, scope]);
   const narrow = width < 700,
     stacked = width < 760,
     compact = width < 860,
@@ -185,7 +189,7 @@ export function InboxDesk({
   // 在等你的会话由工作收件箱处理，这里只用一行带过，两边的数量用同一个规则。
   const waits = (g: Group) => {
     const task = alone(g);
-    return !g.focus && !!task && kindOf(task, now.getTime()) === 'needs';
+    return !g.focus && !!task && kindOf(task, now.getTime(), checking(task)) === 'needs';
   };
   const found = (skip?: keyof Scope) => {
     const want = { ...scope, ...(skip ? { [skip]: '' } : {}) },
@@ -247,7 +251,6 @@ export function InboxDesk({
     check([]);
     setBatch(false);
     setLimit(40);
-    list.current?.scrollTo({ y: 0, animated: false });
   }
   function patch(change: Partial<Scope>) {
     clear();
@@ -258,9 +261,6 @@ export function InboxDesk({
     patch({ part: '' });
     setView(name);
   }
-  useEffect(() => {
-    detail.current?.scrollTo({ y: 0, animated: false });
-  }, [selected?.key, form ? 1 : 0]);
   async function arrange(gs: Group[], kind: Plan['kind'] | '恢复', days = 1) {
     if (!gs.length || saving || gs.length > 20) return;
     const ids = [...new Set(gs.map((g) => g.schedule?.id || g.key))];
@@ -632,7 +632,13 @@ export function InboxDesk({
     </View>
   );
   const kanban = (
-    <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
+    <RememberedScroll
+      id="inbox.board"
+      of={listed}
+      horizontal
+      style={{ flex: 1 }}
+      contentContainerStyle={{ flexGrow: 1 }}
+    >
       {parts.map((x, n) => (
         <View
           key={x.title}
@@ -649,16 +655,20 @@ export function InboxDesk({
             <Text style={{ color: p.ink, fontSize: 12.5, lineHeight: 18, fontWeight: '600' }}>{x.title}</Text>
             <Text style={{ ...type.code, color: p.muted }}>{x.rows.length}</Text>
           </View>
-          <ScrollView contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 18 }}>
+          <RememberedScroll
+            id={'inbox.column.' + x.title}
+            of={listed}
+            contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 18 }}
+          >
             {x.rows.map((g) => line(g, true))}
-          </ScrollView>
+          </RememberedScroll>
         </View>
       ))}
-    </ScrollView>
+    </RememberedScroll>
   );
   let left = limit;
   const listing = (
-    <ScrollView ref={list} style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+    <RememberedScroll id="inbox.list" of={listed} style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
       {!!waiting && (
         <Pressable
           accessibilityRole="button"
@@ -737,7 +747,7 @@ export function InboxDesk({
           />
         </View>
       )}
-    </ScrollView>
+    </RememberedScroll>
   );
   const closable = compact || board;
   const inspector = side && (
@@ -809,8 +819,9 @@ export function InboxDesk({
           </>
         )}
       </View>
-      <ScrollView
-        ref={detail}
+      <RememberedScroll
+        id="inbox.detail"
+        of={form ? 'form' : selected?.key}
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: compact || board ? 16 : 28,
@@ -823,7 +834,7 @@ export function InboxDesk({
         keyboardShouldPersistTaps="handled"
       >
         {form || (selected && info(selected))}
-      </ScrollView>
+      </RememberedScroll>
       {!form && !!selected && (
         <View style={bar}>
           {!!task && (
