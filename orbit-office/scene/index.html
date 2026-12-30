@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>轨道办公室 · Orbit Office</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"><style>/* ORBIT_CSS */</style>
+</head><body>
+<canvas id="world" aria-label="三维办公室，拖动旋转视角，点击工位查看会话"></canvas>
+<div id="labels"></div>
+<header>
+<div class="brand glass"><img src="/icon.svg" width="39" height="39" alt=""><div>轨道办公室<small>ORBIT OFFICE</small></div></div>
+<nav class="glass" aria-label="视角">
+<button id="overview" class="active" data-i="cube">全景</button>
+<button id="walk" data-i="walk">漫游</button>
+<button id="meeting" data-i="group">会议</button></nav>
+<div class="topright glass"><button id="source" title="切换本机与演示数据"><i class="dot"></i><span>连接中</span></button><b></b><button class="icon" id="refresh" title="刷新会话" data-i="refresh"></button><button class="icon" id="full" data-i="full" title="切换全屏"></button></div>
+</header>
+<div id="level"><button id="project" data-i="layers">全部项目</button><div id="stats"></div></div>
+<div id="notice" hidden></div>
+<div id="sight" hidden></div><button id="near" hidden></button>
+<div id="movement" hidden><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div>
+<footer>
+<div class="glass pager"><button id="prev" class="icon" data-i="left" title="上一间"></button><span id="page"></span><button id="next" class="icon" data-i="right" title="下一间"></button></div>
+<div class="tips glass" id="tips"></div>
+<div class="tools"><button class="glass icon" id="reset" title="视角复位" data-i="reset"></button><button class="primary" id="directory" data-i="list">会话目录 <kbd>G</kbd></button></div>
+</footer>
+<section id="meetBar" class="glass" hidden></section>
+<aside id="drawer" hidden><div id="drawhead"><strong id="title"></strong><button class="icon" id="close" title="关闭" data-i="close"></button></div><div id="content"></div></aside>
+<dialog><h3 id="question"></h3><div id="body"></div><div id="actions"><button id="cancel">取消</button><button class="primary" id="confirm">确定</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="load"><img src="/icon.svg" alt="">正在布置办公室…</div>
+<script>/* ORBIT_JS */</script></body></html>

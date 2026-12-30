@@ -6,6 +6,7 @@
 | --- | --- |
 | [personal-workbench](personal-workbench/README.md) | 个人工作台：汇总多台设备的会话、决策上下文、今日 token 与费用、输入框光效 |
 | [session-factory](session-factory/README.md) | 会话工厂：把本机会话画成 3D 流水线，子 agent 是工人；可在场景里批准权限、给会话发话、签收归档 |
+| [orbit-office](orbit-office/README.md) | 3D 办公室，把当前主机的会话放到工位上，支持漫游、查看原对话和召集会议 |
 
 ## Demo
 
