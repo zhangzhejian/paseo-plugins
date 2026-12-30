@@ -2,7 +2,7 @@ import { acceptancePrompt, scopeNotice } from './acceptance';
 import { useDispatches, type Dispatches } from './dispatch';
 import { DispatchStatus } from './dispatch-status';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { View, ScrollView, Text, Pressable, type TextInput } from 'react-native';
+import { View, Text, Pressable, type TextInput } from 'react-native';
 import { openExternalUrl, useRpc } from '@getpaseo/plugin/client';
 import {
   aligned,
@@ -24,7 +24,9 @@ import { StatusMotion } from './motion';
 import type { ReplyApi, PreparedReply } from './reply-api';
 import { newKey, type Job, type LaunchApi, type Made } from './launch';
 import { LaunchForm } from './launch-form';
+import { useRemembered, useRememberedRef } from './page-memory';
 import { PageStatus } from './page-status';
+import { RememberedScroll, type Scroller } from './remembered-scroll';
 import { mono, tone, type, web, type Palette } from './theme';
 import {
   Button,
@@ -48,6 +50,8 @@ const day = (t: number | string) =>
 type Props = {
   p: Palette;
   tasks: Task[];
+  /** 来自上次的缓存，正在重新核对，暂时仍按上次的状态显示。 */
+  checking: (t: Task) => boolean;
   reply: ReplyApi;
   dispatches: Dispatches;
   launch: LaunchApi;
@@ -86,9 +90,10 @@ function useFeed<T>(
   tick: number,
 ) {
   const read = useRpc(prodRead),
-    [value, set] = useState<T>(),
-    [error, warn] = useState(''),
+    [value, set] = useRemembered<T | undefined>('prod.' + kind, undefined),
+    [error, warn] = useRemembered('prod.error.' + kind, ''),
     [busy, spin] = useState(true);
+  // 编号由服务端从头计数，重启后会重复，所以每次打开都重新读一遍内容。
   const last = useRef(-1),
     forced = useRef(0);
   useEffect(() => {
@@ -320,8 +325,8 @@ function ReleaseRail({
   );
 }
 /** 决定单和结果单可能很长，先显示开头，需要时展开。 */
-function LongText({ text, p }: { text: string; p: Palette }) {
-  const [open, setOpen] = useState(false),
+function LongText({ id, text, p }: { id: string; text: string; p: Palette }) {
+  const [open, setOpen] = useRemembered('prod.open.' + id, false),
     long = text.length > 600 || text.split('\n').length > 14;
   return (
     <View style={{ gap: 6 }}>
@@ -343,20 +348,35 @@ function LongText({ text, p }: { text: string; p: Palette }) {
     </View>
   );
 }
-export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, visible, host }: Props) {
+export function ProdView({
+  dispatches,
+  p,
+  tasks,
+  checking,
+  reply,
+  launch,
+  open,
+  openMade,
+  visible,
+  host,
+}: Props) {
   const [tick, refresh] = useState(0),
-    [tab, page] = useState('总览'),
-    [selected, select] = useState('');
-  const [query, search] = useState(''),
-    [kind, filter] = useState('全部'),
-    [limit, show] = useState(30);
+    [tab, page] = useRemembered('prod.tab', '总览'),
+    [selected, select] = useRemembered('prod.selected', '');
+  const [query, search] = useRemembered('prod.query', ''),
+    [kind, filter] = useRemembered('prod.kind', '全部'),
+    [limit, show] = useRemembered('prod.limit', 30);
   const statusFor = useDispatches(dispatches, tasks);
   const release = statusFor('release');
-  const [job, plan] = useState<Job & { source: string; back: string; query: string; y: number }>(),
-    [existing, reuse] = useState(false),
-    [target, prepare] = useState<PreparedReply>(),
-    [pending, lock] = useState(false),
-    [message, say] = useState('');
+  type Plan = Job & { source: string; back: string; query: string; y: number };
+  const [job, plan] = useRemembered<Plan | undefined>('prod.job', undefined),
+    [picked, pick] = useRemembered('prod.picked', { host: '', preset: '' }),
+    [existing, reuse] = useRemembered('prod.existing', false),
+    [target, prepare] = useRemembered<PreparedReply | undefined>('prod.target', undefined),
+    [pending, lock] = useRemembered('prod.pending', false),
+    [message, say] = useRemembered('prod.message', '');
+  // 看过的提示不带到下次打开；切走之后才出的结果留到回来时显示。
+  useEffect(() => () => say(''), [say]);
   const live = useFeed<Live>('live', liveSchema, visible, tick),
     local = useFeed<{ records: Batch[]; warning: string; at: number }>('files', filesSchema, visible, tick);
   const x = live.value,
@@ -367,10 +387,10 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
     todos = x?.todos || [],
     prs = new Set(changes.map((c) => c.pr).filter(Boolean));
   const scrollY = useRef(0),
-    scroll = useRef<ScrollView>(null),
+    scroll = useRef<Scroller>(null),
     root = useRef<View>(null),
     finder = useRef<TextInput>(null),
-    inFlight = useRef(false),
+    inFlight = useRememberedRef('prod.inFlight', false),
     [width, onWidth] = useOwnWidth(root);
   const compact = width < 700,
     two = width >= 900,
@@ -384,7 +404,9 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
   const matches = (s: string) => s.toLowerCase().includes(query.trim().toLowerCase());
   const suitable = tasks.filter(
     (t) =>
-      !t.stale && ['decision', 'action', 'blocked', 'review', 'unknown'].includes(t.bucket) && !t.warning,
+      (!t.stale || checking(t)) &&
+      ['decision', 'action', 'blocked', 'review', 'unknown'].includes(t.bucket) &&
+      !t.warning,
   );
   const sentTo = release?.made && [release.made.hostId, release.made.agentId].join('/');
   const releases = tasks.filter((t) =>
@@ -405,8 +427,10 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
   }
   function begin(title: string, source = 'release') {
     if (statusFor(source)?.state === 'sending') return;
-    const key = statusFor(source)?.retry?.key ?? newKey();
+    const retry = statusFor(source)?.retry,
+      key = retry?.key ?? newKey();
     page('派发');
+    pick({ host: retry?.host ?? '', preset: retry?.preset ?? '' });
     plan({
       title,
       prompt: source === 'release' ? prepareText : acceptancePrompt([source], key),
@@ -925,7 +949,12 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
         {batch.tests.length ? lines(batch.tests) : <Text style={muted}>没有可读的测试记录</Text>}
       </Section>
       <Section title="发布决定单" p={p} gap={6}>
-        <LongText key={batch.id} text={batch.decision || '尚未生成决定单'} p={p} />
+        <LongText
+          key={batch.id}
+          id={'decision.' + batch.id}
+          text={batch.decision || '尚未生成决定单'}
+          p={p}
+        />
         <Text style={muted}>
           仅展示记录。材料变更后，原同意失效。请在原发布会话核对最新决定单并明确回复。
         </Text>
@@ -937,7 +966,12 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
         {batch.learners.length ? lines(batch.learners) : <Text style={muted}>暂无学员统计</Text>}
       </Section>
       <Section title="结果单与遗留事项" p={p} gap={6}>
-        <LongText key={batch.id} text={batch.result || '暂无结果单，不能确认完成'} p={p} />
+        <LongText
+          key={batch.id}
+          id={'result.' + batch.id}
+          text={batch.result || '暂无结果单，不能确认完成'}
+          p={p}
+        />
       </Section>
     </View>
   );
@@ -1017,7 +1051,8 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
               text={b.id + ' ' + b.stage}
               active={b.id === batch?.id}
               disabled={pending}
-              onPress={() => select(b.id)}
+              // 最新一批不记编号，以后出了新批次会跟着换过去。
+              onPress={() => select(b.id === batches[0].id ? '' : b.id)}
               p={p}
             />
           ))}
@@ -1150,7 +1185,8 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
             project={project}
             job={job}
             pending={pending || statusFor(job.source)?.state === 'sending'}
-            retry={statusFor(job.source)?.retry}
+            picked={picked}
+            onPick={(change) => pick((old) => ({ ...old, ...change }))}
             start={(site, preset) => {
               dispatches.start(
                 [job.source],
@@ -1291,9 +1327,9 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
         )}
         {!web && status}
       </Toolbar>
-      <ScrollView
-        ref={scroll}
-        scrollEventThrottle={32}
+      <RememberedScroll
+        id="prod"
+        scroller={scroll}
         onScroll={(event) => {
           scrollY.current = event.nativeEvent.contentOffset.y;
         }}
@@ -1340,7 +1376,7 @@ export function ProdView({ dispatches, p, tasks, reply, launch, open, openMade, 
           {tab === '发布记录' && records}
           {dispatching && sending}
         </View>
-      </ScrollView>
+      </RememberedScroll>
     </View>
   );
 }

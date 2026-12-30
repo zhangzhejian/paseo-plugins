@@ -1,4 +1,6 @@
 import {Dispatches} from './dispatch';
+import {PageMemory} from './page-memory';
+import type {Cards} from './handoff-bridge';
 import type {Tab} from './board';
 import type {Scope} from '../shared/views';
 
@@ -17,6 +19,8 @@ import type {ObservationCache} from './remote-reader';
 export class SessionCache {
  readonly dispatches=new Dispatches();
  readonly ui:ReturnState={pane:0,y:0};
+ readonly pages=new PageMemory();
+ cards:Cards={};
  private boards=new Map<string,{board:Board;used:number}>();
  readonly observations:ObservationCache=new Map();
  constructor(private now=Date.now){}

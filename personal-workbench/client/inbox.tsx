@@ -4,6 +4,7 @@ import { useDispatches, type Dispatches } from './dispatch';
 import { DispatchStatus } from './dispatch-status';
 import type { Made } from './launch';
 import { InboxDesk } from './inbox-desk';
+import { useRemembered, useRememberedRef } from './page-memory';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { View, Text, Pressable, TextInput, AppState } from 'react-native';
 import { useRpc, openExternalUrl } from '@getpaseo/plugin/client';
@@ -33,6 +34,8 @@ import type { IconName } from './icons';
 type Props = {
   p: Palette;
   tasks: Task[];
+  /** 来自上次的缓存，正在重新核对，暂时仍按上次的状态显示。 */
+  checking: (t: Task) => boolean;
   dispatches: Dispatches;
   openMade: (made: Made) => void;
   reply: ReplyApi;
@@ -60,30 +63,43 @@ const dueText = (value: string) => {
       : '')
   );
 };
-export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible, host, inbox }: Props) {
+export function InboxView({
+  dispatches,
+  openMade,
+  p,
+  tasks,
+  checking,
+  reply,
+  open,
+  visible,
+  host,
+  inbox,
+}: Props) {
   const read = useRpc(inboxRead),
     finish = useRpc(inboxFinish),
     review = useRpc(inboxReview),
     history = useRpc(inboxHistory);
   type Data = Awaited<ReturnType<typeof read>>;
-  const [data, setData] = useState<Data>(),
-    [error, setError] = useState(''),
-    [message, setMessage] = useState('');
+  const [data, setData] = useRemembered<Data | undefined>('inbox.data', undefined),
+    [error, setError] = useRemembered('inbox.error', ''),
+    [message, setMessage] = useRemembered('inbox.message', '');
+  // 重新打开时先显示上次的清单，核对过一遍之前不能写入。
+  const [synced, setSynced] = useState(false);
   const [tick, reload] = useState(0),
     [now, setNow] = useState(new Date()),
     [active, setActive] = useState(AppState.currentState !== 'background');
-  const [batchItems, setBatchItems] = useState<Item[]>([]);
-  const [selected, select] = useState<Item>(),
-    [mode, setMode] = useState(''),
-    [note, setNote] = useState(''),
-    [result, setResult] = useState<Review['result']>('待复查');
-  const [agentQuery, searchAgent] = useState(''),
-    [prepared, prepare] = useState<PreparedReply>(),
-    [busy, setBusy] = useState(false);
-  const [logs, setLogs] = useState<Review[]>([]),
-    [end, setEnd] = useState(false);
+  const [batchItems, setBatchItems] = useRemembered<Item[]>('inbox.batchItems', []);
+  const [selected, select] = useRemembered<Item | undefined>('inbox.selected', undefined),
+    [mode, setMode] = useRemembered('inbox.mode', ''),
+    [note, setNote] = useRemembered('inbox.note', ''),
+    [result, setResult] = useRemembered<Review['result']>('inbox.result', '待复查');
+  const [agentQuery, searchAgent] = useRemembered('inbox.agentQuery', ''),
+    [prepared, prepare] = useRemembered<PreparedReply | undefined>('inbox.prepared', undefined),
+    [busy, setBusy] = useRemembered('inbox.busy', false);
+  const [logs, setLogs] = useRemembered<Review[]>('inbox.logs', []),
+    [end, setEnd] = useRemembered('inbox.end', false);
   const loaded = useRef<Data | undefined>(undefined);
-  const lock = useRef(false),
+  const lock = useRememberedRef('inbox.lock', false),
     force = useRef(false);
   function refresh() {
     force.current = true;
@@ -93,6 +109,8 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'));
     return () => sub.remove();
   }, []);
+  // 看过的提示不带到下次打开；切走之后才出的结果留到回来时显示。
+  useEffect(() => () => setMessage(''), [setMessage]);
   useEffect(() => {
     if (!visible || !active) return;
     let stopped = false,
@@ -124,6 +142,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
         if (!stopped) {
           loaded.current = { ...page, items };
           setData(loaded.current);
+          setSynced(true);
           setError('');
           setNow(new Date());
         }
@@ -220,7 +239,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
       setBusy(false);
     }
   }
-  const [token, setToken] = useState('');
+  const [token, setToken] = useRemembered('inbox.token', '');
   function begin(i: Item, m: string, batch: Item[] = []) {
     reset();
     select(i);
@@ -236,6 +255,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
     const state = i.source === '飞书' ? data?.lark : data?.github;
     return (
       busy ||
+      !synced ||
       !!error ||
       !state ||
       state.busy ||
@@ -262,7 +282,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
       shown === undefined ? '' : 'Paseo',
       sameRequest(t.title, title) ? '' : t.title,
       t.hostLabel,
-      t.stale ? '旧数据' : age(t.updatedAt),
+      t.stale && !checking(t) ? '旧数据' : age(t.updatedAt),
     ];
     const meta = <Text style={{ ...type.code, color: p.muted }}>{from.filter(Boolean).join(' · ')}</Text>;
     if (shown === undefined)
@@ -358,7 +378,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
     cancel = quiet('取消', reset, busy);
   const candidates = tasks.filter(
     (t) =>
-      !t.stale &&
+      (!t.stale || checking(t)) &&
       ['decision', 'action', 'blocked', 'unknown', 'review'].includes(t.bucket) &&
       [t.hostLabel, t.title, t.project].join(' ').toLowerCase().includes(agentQuery.toLowerCase()),
   );
@@ -437,7 +457,9 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
         {!batchItems.length && (
           <View style={{ borderWidth: 1, borderColor: p.line, borderRadius: 8, padding: 12 }}>{card(i)}</View>
         )}
-        {disabled(i) && !busy && <Text style={small}>正在同步或原事项已变化，请返回列表核对。</Text>}
+        {synced && disabled(i) && !busy && (
+          <Text style={small}>正在同步或原事项已变化，请返回列表核对。</Text>
+        )}
         {mode === '完成' ? (
           <>
             <Text style={body}>
@@ -599,7 +621,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
       place={mode === '记录' ? '验收记录' : undefined}
       notice={notice}
       sources={sources}
-      syncing={!data || data.lark.busy || data.github.busy}
+      syncing={!synced || !data || data.lark.busy || data.github.busy}
       at={data && Math.min(data.lark.at, data.github.at)}
       history={() => getHistory(0)}
       refresh={refresh}
@@ -612,6 +634,7 @@ export function InboxView({ dispatches, openMade, p, tasks, reply, open, visible
       }
       disabled={(item) => disabled(item) || !!statusFor(item.url)?.busy}
       session={(i) => sessions.get(i.id)}
+      checking={checking}
       open={open}
       inbox={inbox}
     />

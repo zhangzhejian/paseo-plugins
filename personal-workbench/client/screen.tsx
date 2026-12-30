@@ -7,6 +7,7 @@ import {createReplyApi} from './reply-api';
 import {createLaunchApi} from './launch';
 import {project} from '../shared/prod';
 import {sessionCache} from './session-cache';
+import {PageMemoryContext} from './page-memory';
 import {memo,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {AppState,View} from 'react-native';
 import {useHandoffs,wrapupOn} from './handoff-bridge';
@@ -22,6 +23,8 @@ import {usePalette} from './theme';
 import {refreshQueue} from './refresh-queue';
 import {RemoteReader,bounded} from './remote-reader';
 import type {Dispatch,SetStateAction,MutableRefObject} from 'react';
+/** 没连上的主机按连接状态显示，不算正在核对缓存。 */
+const away=(status:string)=>status==='connecting'||status==='error'?status:'offline';
 /** 隐藏期间不重画；从显示变为隐藏的那一次仍要渲染，页面才知道该停止读数据。 */
 const Frozen=memo(({children}:{on:boolean;children:ReactNode})=><>{children}</>,(prev,next)=>!prev.on&&!next.on);
 /** 第一次打开才挂载，之后切走只是隐藏：搜索、筛选、选中项和滚动位置回来时都还在。 */
@@ -37,7 +40,7 @@ function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;dail
  const hosts=useMemo(()=>JSON.parse(signature) as Array<{serverId:string;label:string;status:string}>,[signature]);
  const hostsRef=useRef(hosts);hostsRef.current=hosts;
  const cache=useMemo(()=>sessionCache(props.host.id),[props.host.id]);
- const [boards,setBoards]=useState<Record<string,Board>>(()=>cache.read(hosts.map(h=>h.serverId))),[views,setViews]=useState<Record<string,HostView>>(()=>Object.fromEntries(Object.entries(cache.read(hosts.map(h=>h.serverId))).map(([id,b])=>[id,{id,label:hosts.find(h=>h.serverId===id)?.label??id,status:'cached',sync:'polling',error:'显示上次缓存，正在后台核对最新状态',updatedAt:b.fetchedAt}]))),[error,setError]=useState('');
+ const [boards,setBoards]=useState<Record<string,Board>>(()=>cache.read(hosts.map(h=>h.serverId))),[views,setViews]=useState<Record<string,HostView>>(()=>Object.fromEntries(hosts.filter(h=>boards[h.serverId]).map(({serverId:id,label,status})=>[id,{id,label,status:status==='online'?'cached':away(status),sync:'polling',error:'显示上次缓存，正在后台核对最新状态',updatedAt:boards[id].fetchedAt}]))),[error,setError]=useState('');
  useEffect(()=>{cache.write(boards);},[cache,boards]);
  const [foreground,setForeground]=useState(AppState.currentState!=='background'&&AppState.currentState!=='inactive'),[retry,setRetry]=useState(0);
  const requests=useRef(new Map<string,()=>void>()),generations=useRef(new Map<string,number>());
@@ -49,10 +52,12 @@ function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;dail
  useEffect(()=>{if(!foreground||!['closed','error'].includes(subscription.status))return;const timer=setTimeout(()=>setRetry(n=>n+1),3000);return()=>clearTimeout(timer);},[foreground,subscription.status,retry]);
  const activeViews=hosts.map(host=>views[host.serverId]??{id:host.serverId,label:host.label,status:'loading' as const,sync:'polling' as const,error:'',updatedAt:''});
  const merged=mergeBoards(activeViews,boards);
- const handoffs=useHandoffs(merged,{id:props.host.id,read:agentIds=>readHandoffs({agentIds})});
+ const handoffs=useHandoffs(merged,{id:props.host.id,read:agentIds=>readHandoffs({agentIds})},cache);
  const cardsRef=useRef(handoffs.cards);cardsRef.current=handoffs.cards;
  const withCard=(task:Task)=>applyHandoffs([task],cardsRef.current)[0];
  const board={...merged,tasks:applyHandoffs(merged.tasks,handoffs.cards)};
+ /** 上次的缓存正在重新核对，暂时仍按上次的状态显示。 */
+ const checking=(t:Task)=>activeViews.some(h=>h.id===t.hostId&&h.status==='cached');
  useAcceptance(cache.dispatches,board.tasks,foreground&&(props.prod||props.unified));
  function requireHost(id:string){const host=hostsRef.current.find(h=>h.serverId===id);if(!host||host.status!=='online')throw new Error('来源主机已离线，恢复连接后再操作');return host;}
  const replyApi=createReplyApi(id=>{requireHost(id);return getPaseoClient(id);},async task=>{const hostId=task.hostId??props.host.id,host=requireHost(hostId);const next=hostId===props.host.id?await detail({id:task.id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},task.id);return withCard({...next,hostId,hostLabel:host.label,stale:false});},()=>requests.current.forEach(request=>request()),{read:receiptRead,claim:(identity,text)=>receiptClaim({...identity,text}),sent:async(identity,messageId)=>{await receiptSent({...identity,messageId});}});
@@ -62,7 +67,7 @@ function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;dail
  const liveTokens=useMemo<BoardProps['liveTokens']>(()=>{const local={id:props.host.id,label:props.host.label},kept={current:{}};return function useLiveTokens(range,minutes,visible){return useTokens(local,range,minutes,visible,{kept}).devices;};},[props.host.id,props.host.label]);
  const palette=usePalette(props.theme);
  const syncState=!foreground?'paused':activeViews.some(h=>h.status==='error'||h.status==='offline')?'fallback':activeViews.some(h=>h.status==='loading'||h.status==='connecting')?'connecting':activeViews.every(h=>h.sync==='live')?'live':'fallback';
- return <>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<Kept on={props.daily}><DailyView p={palette} visible={foreground&&props.daily} online={id=>hosts.some(h=>h.serverId===id&&h.status==='online')} open={({agentId,serverId})=>{if(!props.navigation)throw Error('当前客户端不支持会话跳转');return props.navigation.openAgent({agentId,serverId});}}/></Kept><Kept on={props.prod}><ProdView dispatches={cache.dispatches} p={palette} tasks={board.tasks} reply={replyApi} launch={launchApi} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} visible={foreground&&props.prod} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><Kept on={props.unified}><InboxView dispatches={cache.dispatches} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} inbox={props.onInbox} p={palette} tasks={board.tasks} reply={replyApi} visible={foreground&&props.unified} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView ui={cache.ui} liveTokens={liveTokens} replyApi={replyApi} localHost={props.host.id} focus={props.focus} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
+ return <PageMemoryContext.Provider value={cache.pages}>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<Kept on={props.daily}><DailyView p={palette} visible={foreground&&props.daily} online={id=>hosts.some(h=>h.serverId===id&&h.status==='online')} open={({agentId,serverId})=>{if(!props.navigation)throw Error('当前客户端不支持会话跳转');return props.navigation.openAgent({agentId,serverId});}}/></Kept><Kept on={props.prod}><ProdView dispatches={cache.dispatches} p={palette} tasks={board.tasks} checking={checking} reply={replyApi} launch={launchApi} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} visible={foreground&&props.prod} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><Kept on={props.unified}><InboxView dispatches={cache.dispatches} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} inbox={props.onInbox} p={palette} tasks={board.tasks} checking={checking} reply={replyApi} visible={foreground&&props.unified} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView ui={cache.ui} liveTokens={liveTokens} replyApi={replyApi} localHost={props.host.id} focus={props.focus} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
   refresh={()=>requests.current.forEach(request=>request())}
   detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return withCard({...task,hostId,hostLabel:host.label,stale:false});}}
   missingCards={handoffs.missing}
@@ -74,7 +79,7 @@ function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;dail
    if(failed.length)throw Error(failed.join('；'));
   }}
   openAgent={(id,hostId=props.host.id)=>{try{requireHost(hostId);props.navigation?.openAgent({agentId:id,serverId:hostId});}catch(e){setError(e instanceof Error?e.message:String(e));}}}
-  openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></View></>;
+  openLink={url=>void openExternalUrl(url).catch(e=>setError(String(e)))}/></View></PageMemoryContext.Provider>;
 }
 
 export function Screen(props:PluginScreenProps){
@@ -97,7 +102,7 @@ function HostSync({host,cached,local,live,foreground,get,reader,requests,generat
   if(!foreground){setViews(previous=>previous[host.serverId]?{...previous,[host.serverId]:{...previous[host.serverId],sync:'paused'}}:previous);return;}
   let disposed=false;const cleanup:Array<()=>void>=[];
    const id=host.serverId,connected=host.status==='online';
-   setViews(prev=>({...prev,[id]:{id,label:host.label,status:connected?(prev[id]?.status==='online'?'online':hasBoard.current?'cached':'loading'):host.status==='connecting'?'connecting':host.status==='error'?'error':'offline',sync:local&&live?'live':'polling',error:connected?(hasBoard.current?'显示上次缓存，正在后台核对最新状态':''):host.status==='connecting'?'Paseo 正在连接此主机；工作台等待连接建立':'Paseo 尚未连接此主机；请先在主机列表检查连接',updatedAt:prev[id]?.updatedAt??''}}));
+   setViews(prev=>({...prev,[id]:{id,label:host.label,status:connected?(prev[id]?.status==='online'?'online':hasBoard.current?'cached':'loading'):away(host.status),sync:local&&live?'live':'polling',error:connected?(hasBoard.current?'显示上次缓存，正在后台核对最新状态':''):host.status==='connecting'?'Paseo 正在连接此主机；工作台等待连接建立':'Paseo 尚未连接此主机；请先在主机列表检查连接',updatedAt:prev[id]?.updatedAt??''}}));
    if(!connected)return;
    let source:ReturnType<typeof getPaseoClient>|undefined;
    let owned:Awaited<ReturnType<ReturnType<typeof getPaseoClient>['agents']['list']>>['subscription'];

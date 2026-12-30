@@ -19,9 +19,13 @@ export function connectHandoffReader(client:PluginClientContext){
  return()=>{closed=true;remove();};
 }
 
-/** Latest card per task, keyed by taskKey; `missing` lists hosts whose plugin cannot serve cards. */
-export function useHandoffs(board:Board,local:{id:string;read:Read}){
- const [cards,setCards]=useState<Record<string,HandoffEntry|undefined>>({}),[missing,setMissing]=useState<string[]>([]);
+export type Cards=Record<string,HandoffEntry|undefined>;
+/**
+ * Latest card per task, keyed by taskKey; `missing` lists hosts whose plugin cannot serve cards.
+ * `kept` outlives the screen: reopening shows the same cards until each host answers again.
+ */
+export function useHandoffs(board:Board,local:{id:string;read:Read},kept:{cards:Cards}){
+ const [cards,setCards]=useState(kept.cards),[missing,setMissing]=useState<string[]>([]);
  const localRef=useRef(local);localRef.current=local;
  const plan=new Map<string,string[]>();
  for(const task of board.tasks)if(task.hostId&&!task.stale)plan.set(task.hostId,[...(plan.get(task.hostId)??[]),task.id]);
@@ -35,9 +39,10 @@ export function useHandoffs(board:Board,local:{id:string;read:Read}){
    try{return {hostId,ok:true,entries:await read(ids)};}catch{return {hostId,ok:false,entries:{}};}
   })).then(results=>{
    if(!active)return;
-   const next:Record<string,HandoffEntry|undefined>={};
+   const answered=new Set(results.map(r=>r.hostId));
+   const next:Cards=Object.fromEntries(Object.entries(kept.cards).filter(([key])=>!answered.has(JSON.parse(key)[0])));
    for(const r of results)for(const [id,list] of Object.entries(r.entries))if(list[0])next[taskKey({id,hostId:r.hostId})]=list[0];
-   setCards(next);setMissing(results.filter(r=>!r.ok).map(r=>r.hostId));
+   kept.cards=next;setCards(next);setMissing(results.filter(r=>!r.ok).map(r=>r.hostId));
   });
   return()=>{active=false;};
  },[signature]);

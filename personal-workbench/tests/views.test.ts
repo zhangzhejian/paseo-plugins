@@ -21,6 +21,8 @@ test('最近更新、最久没动和按项目排序；没有核实的旧数据�
  const list=[at('a','2026-01-01T00:00:00Z','/p/b'),at('b','2026-01-03T00:00:00Z','/p/a'),at('c','2026-01-02T00:00:00Z','/p/b'),at('d','2026-01-04T00:00:00Z','/p/a',true)];
  const ids=(sort:'recent'|'oldest'|'project')=>sortTasks(list,sort).map(t=>t.id).join('');
  assert.equal(ids('recent'),'bcad');assert.equal(ids('oldest'),'acbd');assert.equal(ids('project'),'bdca');
+ // 正在重新核对的缓存先留在原来的位置，核对完不用再换序。
+ assert.equal(sortTasks(list,'recent',t=>t.id==='d').map(t=>t.id).join(''),'dbca');
 });
 test('工作区元数据读取失败显式标记；缓存合并并发读取，不使用随机 worktree 作为项目',async()=>{
  const {WorkspaceReader}=await import('../shared/workspace');let calls=0;

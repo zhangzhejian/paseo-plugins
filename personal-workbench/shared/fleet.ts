@@ -11,6 +11,8 @@ export function taskKey(task:Pick<Task,'id'|'hostId'>){return JSON.stringify([ta
 export function remoteRecordKey(hostId:string,id:string,revision:string){return JSON.stringify(['remote',hostId,id,revision]);}
 export function mergeBoards(hosts:HostView[],boards:Record<string,Board>):Board{
  const tasks:Task[]=[];for(const host of hosts){const board=boards[host.id];if(board)for(const task of board.tasks)tasks.push({...task,hostId:host.id,hostLabel:host.label,stale:host.status!=='online'});}
- tasks.sort((a,b)=>Number(!!a.stale)-Number(!!b.stale)||buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
+ // 正在重新核对缓存的设备留在原来的位置，免得各台先后答复时清单来回换序；离线和读取失败的才排到后面。
+ const late=new Set(hosts.filter(h=>h.status!=='online'&&h.status!=='cached').map(h=>h.id)),old=(t:Task)=>Number(late.has(t.hostId!));
+ tasks.sort((a,b)=>old(a)-old(b)||buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
  return {tasks,hosts,fetchedAt:hosts.reduce((latest,h)=>{const time=boards[h.id]?.fetchedAt??'';return time>latest?time:latest;},''),truncated:hosts.some(h=>boards[h.id]?.truncated),warning:hosts.filter(h=>boards[h.id]?.warning).map(h=>`${h.label}：${boards[h.id].warning}`).join('\n')};
 }

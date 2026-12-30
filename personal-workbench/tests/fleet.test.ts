@@ -27,6 +27,13 @@ test('离线主机保留旧数据并标记过时，不影响在线主机且移�
  const merged=mergeBoards(hosts,boards);assert.equal(merged.tasks.length,2);assert.equal(merged.tasks[0].stale,false);assert.equal(merged.tasks[1].stale,true);
  assert.equal(mergeBoards(hosts.slice(0,1),boards).tasks.length,1);
 }));
+test('各台设备先后核对完缓存时清单不换序，离线的才排到最后',()=>records(async r=>{
+ const make=(hostId:string,updatedAt:string)=>r.read({...o,hostId,updatedAt}),base={fetchedAt:'2026-11-30T00:00:00Z',truncated:false,warning:''};
+ const boards:Record<string,Board>={'host-a':{...base,tasks:[await make('host-a','2026-11-30T01:00:00Z')]},'host-b':{...base,tasks:[await make('host-b','2026-11-30T02:00:00Z')]}};
+ const order=(a:HostView['status'],b:HostView['status'])=>mergeBoards(([['host-a',a],['host-b',b]] as const).map(([id,status])=>({id,label:id,status,sync:'polling',error:'',updatedAt:base.fetchedAt})),boards).tasks.map(t=>t.hostId+(t.stale?' 旧':''));
+ assert.deepEqual(order('cached','cached'),['host-b 旧','host-a 旧']);assert.deepEqual(order('online','cached'),['host-b 旧','host-a']);assert.deepEqual(order('online','online'),['host-b','host-a']);
+ assert.deepEqual(order('online','offline'),['host-a','host-b 旧']);
+}));
 test('远程读取复用现有标准 API，不要求远程插件；缓存也按主机隔离',()=>records(async r=>{
  let calls=0;const agent={id:'same-id',title:'任务',cwd:'/repo',provider:'codex',status:'idle',updatedAt:o.updatedAt,lastUserMessageAt:o.lastUserMessageAt};
  const api={agents:{list:async()=>({entries:[{agent}],pageInfo:{hasMore:false}}),ref:()=>({refresh:async()=>({agent}),timeline:{refetch:async()=>{calls++;return {entries:[{seqStart:2,seqEnd:2,timestamp:o.updatedAt,item:{type:'assistant_message',text:o.reply}}]};}}})}} as unknown as PluginHandlerContext['paseo'];

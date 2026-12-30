@@ -5,6 +5,7 @@ import { type Host, type Job, type LaunchApi, type Preset, type Site } from './l
 import { type, type Palette } from './theme';
 import { Button, Chip } from './ui';
 const row = { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 } as const;
+type Choice = { host: string; preset: string };
 type Props = {
   p: Palette;
   launch: LaunchApi;
@@ -12,15 +13,15 @@ type Props = {
   job: Job;
   pending: boolean;
   start: (site: Site, preset: Preset) => void;
-  retry?: { host: string; preset: string };
+  /** 选过的设备和 Agent 配置；重试时是上次用的那套。空着就用默认的。 */
+  picked: Choice;
+  onPick: (change: Partial<Choice>) => void;
 };
 /** 在项目里新建工作区和会话，把任务作为第一条消息。点确认之前不新建任何东西。 */
-export function LaunchForm({ p, launch, project, job, pending, start, retry }: Props) {
+export function LaunchForm({ p, launch, project, job, pending, start, picked, onPick }: Props) {
   const [sites, add] = useState<Site[]>([]),
     [reading, read] = useState(true),
-    [problem, warn] = useState(''),
-    [hostId, onHost] = useState(retry?.host ?? ''),
-    [presetId, onPreset] = useState(retry?.preset ?? '');
+    [problem, warn] = useState('');
   const muted = { ...type.meta, color: p.muted };
   useEffect(() => {
     let stop = false;
@@ -35,17 +36,17 @@ export function LaunchForm({ p, launch, project, job, pending, start, retry }: P
     }
     void (async () => {
       const [first, ...rest] = launch.hosts();
-      // 先等当前设备，默认设备不会在点确认前换掉。
-      if (first && (await load(first)) && !stop && !retry) read(false);
+      // 先等当前设备，默认设备不会在点确认前换掉；选过别的设备时等全部读完。
+      if (first && (await load(first)) && !stop && (!picked.host || picked.host === first.id)) read(false);
       await Promise.all(rest.map(load));
       if (!stop) read(false);
     })();
     return () => {
       stop = true;
     };
-  }, [launch, retry]);
-  const site = sites.find((s) => s.host.id === hostId) ?? sites[0],
-    preset = site?.presets.find((x) => x.id === presetId) ?? site?.presets[0];
+  }, [launch]);
+  const site = sites.find((s) => s.host.id === picked.host) ?? sites[0],
+    preset = site?.presets.find((x) => x.id === picked.preset) ?? site?.presets[0];
   if (reading) return <Text style={muted}>正在读取项目和 Agent 配置…</Text>;
   if (!site)
     return (
@@ -77,11 +78,14 @@ export function LaunchForm({ p, launch, project, job, pending, start, retry }: P
               text={host.label}
               active={host.id === site.host.id}
               disabled={pending}
-              onPress={() => onHost(host.id)}
+              onPress={() => onPick({ host: host.id })}
               p={p}
             />
           ))}
         </View>
+      )}
+      {!!picked.host && picked.host !== site.host.id && (
+        <Text style={muted}>之前选的设备现在读不到，已换成 {site.host.label}。</Text>
       )}
       {preset ? (
         <View style={row}>
@@ -92,7 +96,7 @@ export function LaunchForm({ p, launch, project, job, pending, start, retry }: P
               text={x.name}
               active={x.id === preset.id}
               disabled={pending}
-              onPress={() => onPreset(x.id)}
+              onPress={() => onPick({ preset: x.id })}
               p={p}
             />
           ))}

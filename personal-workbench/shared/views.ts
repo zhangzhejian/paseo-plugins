@@ -16,8 +16,8 @@ export function scopeTasks(tasks:Task[],scope:Scope){
  const query=scope.query.trim().toLowerCase();
  return tasks.filter(t=>(scope.host==='all'||t.hostId===scope.host)&&(!scope.project||projectOf(t)===scope.project)&&(!scope.label||!!t.workspaceLabels?.includes(scope.label))&&(!query||searchText(t).includes(query)));
 }
-/** 没有核实的旧数据排在后面，其余按更新时间；按项目时先把同一个项目排在一起。 */
-export function sortTasks(tasks:Task[],sort:Scope['sort']){
- const order=sort==='oldest'?1:-1;
- return [...tasks].sort((a,b)=>(sort==='project'?projectOf(a).localeCompare(projectOf(b)):0)||Number(!!a.stale)-Number(!!b.stale)||order*a.updatedAt.localeCompare(b.updatedAt)||taskKey(a).localeCompare(taskKey(b)));
+/** 没有核实的旧数据排在后面，其余按更新时间；按项目时先把同一个项目排在一起。checking：正在重新核对的缓存，先留在原来的位置。 */
+export function sortTasks(tasks:Task[],sort:Scope['sort'],checking:(task:Task)=>boolean=()=>false){
+ const order=sort==='oldest'?1:-1,old=(t:Task)=>Number(!!t.stale&&!checking(t));
+ return [...tasks].sort((a,b)=>(sort==='project'?projectOf(a).localeCompare(projectOf(b)):0)||old(a)-old(b)||order*a.updatedAt.localeCompare(b.updatedAt)||taskKey(a).localeCompare(taskKey(b)));
 }

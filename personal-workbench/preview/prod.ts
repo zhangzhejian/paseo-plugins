@@ -67,7 +67,9 @@ const files = {
       prs: [121],
       stage: '生产验收',
       warning: '',
-      decision: '模拟决定单 · 核对课程改动和验收条件',
+      decision:
+        '模拟决定单 · 核对课程改动和验收条件' +
+        (busy ? Array.from({ length: 20 }, (_, i) => `\n第 ${i + 1} 项：核对改动和回退办法`).join('') : ''),
       result: '',
       alarms: '模拟数据 · 7 条记录',
       tests: ['接口检查 · 已跑完', '核心流程 · 已跑完'],

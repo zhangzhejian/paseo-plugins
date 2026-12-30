@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useRpc, openExternalUrl } from '@getpaseo/plugin/client';
 import { dailyRead, kinds, names, localDay, type Entry, type Kind } from '../shared/daily';
 import type { Bucket } from '../shared/model';
 import { Glyph, type Mark } from './icons';
 import { StatusMotion } from './motion';
+import { useRemembered } from './page-memory';
 import { PageStatus } from './page-status';
+import { RememberedScroll } from './remembered-scroll';
 import { tone, type, web, type Palette } from './theme';
 import { GroupBar, Notice, Sheet, selectedState, useOwnWidth, type Press } from './ui';
 type Props = {
@@ -29,7 +31,8 @@ const stamp = (at: number) => new Date(at + 28800000).toISOString().slice(5, 16)
 /** 每项检查各自轮询：平时 30 秒，服务端正在读取时 1.5 秒。 */
 function useCheck(kind: Kind, visible: boolean, tick: number) {
   const read = useRpc(dailyRead),
-    [data, set] = useState({ at: 0, busy: true, error: '', rows: [] as Entry[] }),
+    [data, set] = useRemembered('daily.' + kind, { at: 0, busy: true, error: '', rows: [] as Entry[] }),
+    [checked, mark] = useState(false),
     last = useRef(0);
   useEffect(() => {
     if (!visible) return;
@@ -46,7 +49,9 @@ function useCheck(kind: Kind, visible: boolean, tick: number) {
       } catch {
         if (!stop) set((old) => ({ ...old, busy: false, error: '无法连接工作台服务' }));
       }
-      if (!stop) timer = setTimeout(load, delay);
+      if (stop) return;
+      mark(true);
+      timer = setTimeout(load, delay);
     }
     void load();
     return () => {
@@ -54,13 +59,14 @@ function useCheck(kind: Kind, visible: boolean, tick: number) {
       clearTimeout(timer);
     };
   }, [visible, tick, kind, read]);
-  return data;
+  // 重新打开时先显示上次的结果，核对完之前算作正在读取。
+  return checked ? data : { ...data, busy: true };
 }
 export function DailyView({ p, visible, online, open }: Props) {
   const [tick, bump] = useState(0),
     [now, time] = useState(Date.now);
   // 默认看今天三项的结果；点日期换一天，点检查名看它的 7 天。
-  const [pick, choose] = useState<{ day?: string; kind?: Kind }>({}),
+  const [pick, choose] = useRemembered<{ day?: string; kind?: Kind }>('daily.pick', {}),
     [failed, warn] = useState('');
   const checks = {
     review: useCheck('review', visible, tick),
@@ -240,7 +246,8 @@ export function DailyView({ p, visible, online, open }: Props) {
     <View ref={root} nativeID="wb-daily" onLayout={onWidth} style={{ flex: 1, backgroundColor: p.bg }}>
       <Sheet p={p} scope="wb-daily" />
       {web ? status : <View style={{ alignItems: 'flex-end', padding: 8 }}>{status}</View>}
-      <ScrollView
+      <RememberedScroll
+        id="daily"
         style={{ flex: 1 }}
         contentContainerStyle={{
           padding: compact ? 12 : 16,
@@ -318,7 +325,8 @@ export function DailyView({ p, visible, online, open }: Props) {
                     kinds.map((k) => names[k] + word(k, on)).join('，')
                   }
                   {...selectedState(active)}
-                  onPress={() => choose({ day: on })}
+                  // 今天不记日期，第二天再打开看的是当天。
+                  onPress={() => choose(on === today ? {} : { day: on })}
                   style={(s: Press) => ({
                     ...choice(active)(s),
                     flex: 1,
@@ -383,7 +391,7 @@ export function DailyView({ p, visible, online, open }: Props) {
             {failed}
           </Text>
         )}
-      </ScrollView>
+      </RememberedScroll>
     </View>
   );
 }
