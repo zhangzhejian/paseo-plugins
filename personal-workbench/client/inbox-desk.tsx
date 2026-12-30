@@ -60,7 +60,7 @@ type Props = {
   /** shown、project：界面上已经显示的标题和项目，相同时卡片不再重复。 */
   card: (i: Item, shown?: string, project?: string) => ReactNode;
   progress: (items: Item[]) => ReactNode;
-  dispatch: (items: Item[]) => void;
+  dispatch: (items: Item[], all?: boolean) => void;
   disabled: (i: Item) => boolean;
   session: (i: Item) => Task | undefined;
   checking: (t: Task) => boolean;
@@ -248,6 +248,15 @@ export function InboxDesk({
   const task = selected && alone(selected);
 
   const targets = visible.filter((g) => checked.includes(g.key));
+  const all = [
+    ...new Map(
+      visible
+        .flatMap((g) => g.items)
+        .filter((i) => i.source !== 'Paseo' && (!scope.source || i.source === scope.source) && i.url)
+        .map((i) => [i.url, i]),
+    ).values(),
+  ];
+  const ready = all.filter((i) => !disabled(i));
   const external = targets.flatMap((g) => g.items.filter((i) => i.source !== 'Paseo'));
   const muted = { ...type.meta, color: p.muted };
   const position = selected ? visible.findIndex((g) => g.key === selected.key) : -1;
@@ -901,6 +910,24 @@ export function InboxDesk({
       {notice}
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
         <View style={{ flex: 1, minWidth: 0, display: covered ? 'none' : 'flex' }}>
+          {!batch && !!all.length && (
+            <View style={bar}>
+              <Button
+                label={'全部核查 ' + ready.length + ' 项'}
+                icon="checks"
+                p={p}
+                small
+                disabled={locked || syncing || !ready.length}
+                onPress={() => dispatch(ready, true)}
+              />
+              <Text style={{ ...muted, flexShrink: 1 }}>
+                当前筛选的 GitHub 和飞书事项
+                {all.length > ready.length
+                  ? ' · 已排除 ' + (all.length - ready.length) + ' 项不可派发记录'
+                  : ''}
+              </Text>
+            </View>
+          )}
           {board && !compact ? kanban : listing}
           {batchBar}
         </View>

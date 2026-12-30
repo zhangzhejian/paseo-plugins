@@ -81,16 +81,19 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  }
 
  /** 收尾归档: ask an idle session to release what it started; the turn-after hook archives it if nothing is left for the user. */
- async function wrapup(paseo:PaseoApi,agentId:string){
+ async function wrapup(paseo:PaseoApi,agentId:string,requireMessage=false){
   const ref=paseo.agents.ref(agentId),snapshot=await ref.refresh();
   if(!snapshot)throw Error('会话已不可用');
   const a=snapshot.agent;
+  if(wrapping.has(agentId))throw Error('已发送收尾指令');
   if(a.archivedAt)throw Error('会话已归档');
   // closed = the provider process has stopped; sending reopens it. Only a live turn or a pending permission blocks wrap-up.
   if(a.status==='running'||a.status==='initializing')throw Error('会话正在运行，等它停下再收尾归档');
   if(a.pendingPermissions?.length)throw Error('会话在等权限审批，请先到原会话处理');
   // The working directory (often a removed worktree) is gone: the session cannot reopen, and a stopped session has nothing left running. Archive directly.
-  if(a.status!=='idle'&&a.cwd&&!existsSync(a.cwd)){await ref.archive();onChange();return {ok:true as const,archived:true};}
+  if(a.status!=='idle'&&a.cwd&&!existsSync(a.cwd)){
+   if(requireMessage)throw Error('工作目录不存在，无法发送收尾指令');
+   await ref.archive();onChange();return {ok:true as const,archived:true};}
   wrapping.add(agentId);
   try{await ref.send(WRAPUP_PROMPT);}catch(e){wrapping.delete(agentId);throw e;}
   return {ok:true as const,archived:false};

@@ -27,7 +27,7 @@ export default function contribute(server:PluginServerContext){
   const handoff=registerHandoff(server,join(home,'plugin-data','personal-workbench'),()=>changes.publish());
   server.handle(handoffReadRpc,input=>handoff.store.read(input.agentIds));
   server.handle(handoffCoverageRpc,()=>handoff.store.coverage());
-  server.handle(wrapupRpc,(input,ctx)=>handoff.wrapup(ctx.paseo,input.agentId));
+  server.handle(wrapupRpc,(input,ctx)=>handoff.wrapup(ctx.paseo,input.agentId,input.requireMessage));
   const replies=new ReplyLedgerStore(join(home,'plugin-data','personal-workbench','reply-receipts.json'));
   server.handle(replyReceiptReadRpc,input=>replies.read(input));
   server.handle(replyReceiptClaimRpc,input=>replies.update(input,{text:input.text}));

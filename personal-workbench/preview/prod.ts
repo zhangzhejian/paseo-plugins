@@ -44,6 +44,13 @@ const live = {
     }))
     .concat(extra),
   issues: [
+    ...(new URLSearchParams(location.search).has('batch') ? Array.from({ length: 34 }, (_, i) => ({
+      number: 200 + i,
+      title: '生产验收 · 课程导出 ' + i,
+      labels: ['生产验收'],
+      refs: [120],
+      url: 'https://github.com/botlearn-ai/botlearn-course/issues/' + (200 + i),
+    })) : []),
     {
       number: 142,
       title: '生产验收 · 草稿恢复',
