@@ -1,11 +1,21 @@
 // The remote reader only returns aggregate fields and navigation identifiers. Never copy transcripts or raw ledger lines.
 export const reader = String.raw`
-import sys,json,re,datetime as dt,pathlib
+import sys,json,re,datetime as dt,pathlib,sqlite3
 today=dt.date.fromisoformat(sys.argv[2])
 home=pathlib.Path.home()
 days=[str(today-dt.timedelta(days=i)) for i in range(7)]
 paseo=home/'.paseo'
 agents=paseo/'agents'
+db_path=paseo/'paseo.db'
+db=None
+if db_path.is_file():
+    try:db=sqlite3.connect(db_path.as_uri()+'?mode=ro',uri=True,timeout=1)
+    except sqlite3.Error:pass
+def owner_exists(aid):
+    if db is not None:
+        try:return db.execute('SELECT 1 FROM agents WHERE id=?',(aid,)).fetchone() is not None
+        except sqlite3.Error:pass
+    return any(agents.glob('*/'+aid+'.json'))
 try:server=(paseo/'server-id').read_text().strip()
 except OSError:server=''
 def link(row,aid,source):
@@ -13,16 +23,27 @@ def link(row,aid,source):
         row['session']=dict(agentId=aid,serverId=server,source=source)
 def moment(value):
     return dt.datetime.fromisoformat(value.replace('Z','+00:00')).timestamp()
-def patrol_sessions():
-    cwd=home/'botlearn-course-patrol'
+def patrol_records(cwd):
+    if db is not None:
+        try:
+            return db.execute("""SELECT id,created_at,last_activity_at FROM agents
+                WHERE cwd=? AND internal=0 AND archived_at IS NULL""",(str(cwd),)).fetchall()
+        except sqlite3.Error:pass
+    return legacy_records(cwd)
+def legacy_records(cwd):
     folder=agents/str(cwd).strip('/').replace('/','-')
     for path in folder.glob('*.json'):
         try:
             d=json.loads(path.read_text())
             if d.get('cwd')!=str(cwd) or path.stem!=d.get('id') or d.get('internal') or d.get('archivedAt'):continue
-            start=moment(d['createdAt'])
+            yield path.stem,d['createdAt'],d['lastActivityAt']
+        except (ValueError,KeyError,OSError,TypeError,AttributeError):continue
+def patrol_sessions():
+    for aid,created,active in patrol_records(home/'botlearn-course-patrol'):
+        try:
+            start=moment(created)
             day=str(dt.datetime.fromtimestamp(start,dt.timezone(dt.timedelta(hours=8))).date())
-            if day in days:yield day,start,moment(d['lastActivityAt']),path.stem
+            if day in days:yield day,start,moment(active),aid
         except (ValueError,KeyError,OSError,TypeError,AttributeError):continue
 def match_patrol(row,sessions):
     day=row['day']
@@ -69,7 +90,7 @@ def reviews():
             if d['event'] not in ('run_started','run_finished'):continue
             aid=d.get('owner_session')
             session={}
-            if isinstance(aid,str) and re.fullmatch('[a-f0-9-]{36}',aid) and any(agents.glob('*/'+aid+'.json')):
+            if isinstance(aid,str) and re.fullmatch('[a-f0-9-]{36}',aid) and owner_exists(aid):
                 link(session,aid,'owner')
             if d['event']=='run_started':
                 runs[rid]=dict(day=day,state='pending',detail='已有开始记录，未见结束记录',**session)
