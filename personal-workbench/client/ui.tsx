@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {CountMotion} from './motion';
 import {mono,tone,type,web,type Palette} from './theme';
 
-export const VERSION='0.12.0';
+export const VERSION='0.14.0';
 /** react-native-web 会额外给出悬停状态。 */
 export type Press={pressed:boolean;hovered?:boolean};
 /** 选中状态。react-native-web 不认 accessibilityState，要直接写 aria 属性；网页里的按钮用 aria-pressed。 */

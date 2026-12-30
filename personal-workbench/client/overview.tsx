@@ -13,6 +13,8 @@ export type TokenSource=(range:TokenRange,minutes:30|60,visible:boolean)=>Device
 export const fmt=(n:number)=>n>=1e8?`${(n/1e8).toFixed(2)}亿`:n>=1e4?`${(n/1e4).toFixed(1)}万`:n.toLocaleString('zh-CN',{maximumFractionDigits:1});
 export type OverviewProps={liveTokens?:TokenSource;tasks:Task[];hosts:HostView[];p:Palette;now:number;
  kindOf:(t:Task)=>Kind;
+ /** 还有设备没读完：这时的 0 可能只是没读到，不能当成真的没有。 */
+ loading?:boolean;
  /** 「在等你」清单的第一条。 */
  next?:Task;
  /** 只看一台设备时的设备 id；narrowed 表示还按项目、标签或搜索筛选过。 */

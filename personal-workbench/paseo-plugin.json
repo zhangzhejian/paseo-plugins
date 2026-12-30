@@ -1,7 +1,7 @@
 {
   "id": "personal-workbench",
   "name": "个人工作台",
-  "description": "汇总跨设备会话：Agent 每轮提交交接卡，首页列出在等你的事，处理完可以放下（归档）。",
+  "description": "汇总跨设备会话：Agent 每轮提交交接卡，打开先看指挥舱，再逐条处理在等你的事，处理完可以放下（归档）。",
   "requirements": {
     "paseo": ">=0.18.1"
   }

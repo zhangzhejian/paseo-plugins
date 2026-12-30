@@ -11,10 +11,10 @@ const counts=()=>page.getByRole('tab').evaluateAll(all=>all.map(t=>t.getAttribut
 const home=async()=>{const reset=b('清除筛选');if(await reset.count())await reset.first().click();await tab('指挥舱').click();await expect(deck).toBeVisible();};
 try{
  await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?busy&home&dark');await expect(deck).toBeVisible();
- await expect.poll(counts).toEqual(['在等你 12','已交付 12','进行中 6','其他 6','全部 36','指挥舱']);checks.push('四类会话互不重叠，加起来等于全部');
+ await expect.poll(counts).toEqual(['指挥舱','在等你 12','已交付 12','进行中 6','其他 6','全部 36']);checks.push('四类会话互不重叠，加起来等于全部');
  await tab('全部').click();await expect(rows()).toHaveCount(36);await page.reload();await expect(deck).toBeVisible();checks.push('带 home 参数重开回到指挥舱');
  await page.screenshot({path:`${out}/home.png`});
- for(const width of [320,390,768]){await page.setViewportSize({width,height:900});await fits(`指挥舱 ${width}px 横向溢出`);}checks.push('320/390/768px 无横向溢出');
+ for(const width of [320,390,768]){await page.setViewportSize({width,height:900});await fits(`指挥舱 ${width}px 横向溢出`);await expect(tab('指挥舱'),`${width}px 看不全当前分页`).toBeInViewport({ratio:1});}checks.push('320/390/768px 无横向溢出，当前分页看得全');
  await page.setViewportSize({width:1440,height:1100});
 
  // 点阵屏的色块数量必须等于会话数。1440px 宽时每个会话占 2×2 个灯珠，按状态色逐格数。
@@ -51,7 +51,7 @@ try{
  await home();await expect(page.getByRole('button',{name:/^设备：/})).toHaveCount(3);await page.getByRole('button',{name:/^设备：/}).nth(1).click();await expect(b('去掉设备：Ouraca的Mac Mini')).toBeVisible();await expect(tab('全部')).toHaveAttribute('aria-selected','true');checks.push('项目和设备进入对应范围，生效的条件显示在工具栏下方');
  await home();await page.setViewportSize({width:820,height:900});await tab('在等你').click();await expect(rows()).toHaveCount(12);await expect(b('关闭详情')).toHaveCount(0);checks.push('宽屏打开过详情后，缩窄再切分页仍是列表');
  await page.setViewportSize({width:1440,height:1100});await home();
- const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('no-match-home-20261204');await expect.poll(counts).toEqual(['在等你 0','已交付 0','进行中 0','其他 0','全部 0','指挥舱']);await expect(deck).not.toContainText('NaN');await expect(page.getByText('当前范围没有会话。')).toBeVisible();await expect(b('处理下一件')).toHaveCount(0);await expect.poll(blocks).toEqual({needs:0,release:0,running:0,other:0});await expect(matrix.locator('canvas').first()).toHaveAttribute('aria-label','在等你 0');checks.push('没有匹配的会话时显示零值，无无效数值');
+ const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('no-match-home-20261204');await expect.poll(counts).toEqual(['指挥舱','在等你 0','已交付 0','进行中 0','其他 0','全部 0']);await expect(deck).not.toContainText('NaN');await expect(page.getByText('当前范围没有会话。')).toBeVisible();await expect(b('处理下一件')).toHaveCount(0);await expect.poll(blocks).toEqual({needs:0,release:0,running:0,other:0});await expect(matrix.locator('canvas').first()).toHaveAttribute('aria-label','在等你 0');checks.push('没有匹配的会话时显示零值，无无效数值');
  await search.fill('');
 
  // 动效：运行、暂停后画面静止、恢复、系统减少动态效果、滚出屏幕即暂停。只截点阵：旁边按钮的圆角每次截图会有一两个像素的抗锯齿误差。

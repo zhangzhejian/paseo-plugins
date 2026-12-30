@@ -6,7 +6,9 @@ import {mono,type,web,type Palette} from './theme';
 import {Stack} from './ui';
 
 export type MatrixItem={key:string;updatedAt:string;color:string;title:string;note:string;live?:boolean};
-type Props={value:number;items:MatrixItem[];p:Palette;now:number;label:string;onOpen:(key:string)=>void};
+type Props={
+ /** null 表示还没读到，画一横。 */
+ value:number|null;items:MatrixItem[];p:Palette;now:number;label:string;onOpen:(key:string)=>void};
 
 /**
  * 点阵屏：左侧是在等你的会话数，右侧每个色块对应一个真实会话，越靠左越久没有更新。
@@ -17,7 +19,7 @@ export function WaitMatrix(props:Props){return web?<MatrixCanvas {...props}/>:<M
 
 function MatrixFallback({value,items,p,label}:Props){
  const parts=[...new Set(items.map(i=>i.color))].map(color=>({color,value:items.filter(i=>i.color===color).length}));
- return <View accessible accessibilityLabel={label} style={{gap:8}}><Text style={{...type.meta,color:p.sub}}>在等你</Text><Text style={{...mono,color:p.ink,fontSize:40,lineHeight:46,fontWeight:'500'}}>{value}</Text><Stack parts={parts} p={p} height={8}/></View>;
+ return <View accessible accessibilityLabel={label} style={{gap:8}}><Text style={{...type.meta,color:p.sub}}>在等你</Text><Text style={{...mono,color:p.ink,fontSize:40,lineHeight:46,fontWeight:'500'}}>{value??'—'}</Text><Stack parts={parts} p={p} height={8}/></View>;
 }
 
 const css=(id:string,w:number,band:number)=>`
@@ -36,7 +38,8 @@ function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
  const [width,setWidth]=useState(0),[hover,setHover]=useState<string|null>(null),motion=useMotionEnabled();
  useLayoutEffect(()=>{
   const node=box.current;if(!node)return;
-  const measure=()=>setWidth(Math.floor(node.clientWidth));measure();
+  // 被隐藏时宽度是 0，保留上次的值，重新显示时下面的内容不会跳。
+  const measure=()=>{if(node.clientWidth)setWidth(Math.floor(node.clientWidth));};measure();
   const size=new ResizeObserver(measure);size.observe(node);
   const seen=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>entry.isIntersecting?node.removeAttribute('data-off'):node.setAttribute('data-off',''));seen?.observe(node);
   return()=>{size.disconnect();seen?.disconnect();};
@@ -80,7 +83,7 @@ function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
   onPointerMove={e=>setHover(nearest(e))} onPointerLeave={()=>setHover(null)} onClick={e=>{const key=tip?hover:nearest(e);if(key)onOpen(key);}}
   style={{position:'relative',width:'100%',height:height+20,cursor:tip?'pointer':'default',userSelect:'none'}}>
   <style>{css(id,width,band)}</style>
-  <canvas ref={grid} style={canvasStyle} aria-label={`在等你 ${value}`}/>
+  <canvas ref={grid} style={canvasStyle} aria-label={`在等你 ${value??'—'}`}/>
   <span aria-hidden="true" style={{position:'absolute',top:height+4,left:center(left,digits.width),transform:'translateX(-50%)',whiteSpace:'nowrap',fontSize:12,lineHeight:'16px',color:p.sub}}>在等你</span>
   <div className="scan" aria-hidden="true" data-testid="matrix-scan" style={{height,display:motion&&width?undefined:'none'}}><canvas ref={glow} style={{width,height,display:'block'}}/></div>
   <canvas ref={live} className={motion?'live':undefined} data-testid="matrix-live" style={canvasStyle}/>

@@ -62,6 +62,18 @@ try{
   await expect(close).toHaveCount(0);
   console.log('收件箱恢复分页、搜索、跨设备同 ID 选中项和列表位置',y);
 
+  // 刚回来、设备还在核对就点「处理下一件」：按钮一直在，核对完就打开那个会话，不报错。
+  await page.goto(url+'&cards&boardDelay=1000');
+  const next=page.getByRole('button',{name:'处理下一件',exact:true});
+  await expect(next).toBeVisible();
+  await reopen();
+  await next.click({timeout:400});
+  await expect(page.getByRole('tab',{name:/^在等你/})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByText('数据尚未核实')).toHaveCount(0);
+  await expect(close).toBeVisible();
+  await expect(page.getByRole('heading',{name:'导出改好了，上线时间要你定'})).toBeVisible();
+  console.log('刚回来就能处理下一件');
+
   // 统一待办、Prod 发布和每日检查：回来后第一次画出来就和离开前一样，之后也不再变。
   const button=name=>page.getByRole('button',{name,exact:true}).filter({visible:true});
   const tab=name=>page.getByRole('tab',{name:new RegExp(`^${name}( \\d+)?$`)}).filter({visible:true});
@@ -111,6 +123,9 @@ try{
   }
   await page.setViewportSize({width:1200,height:460});
   await page.goto(url+'&desk&dispatch&busy&cards');
+  await expect(page.getByTestId('token-ranking')).toContainText('GPT 演示模型');
+  await expect(button('刷新')).toBeEnabled();
+  await unchanged('工作收件箱 · 指挥舱的数量和 Token');
   await all.click();
   await expect(page.getByTestId('task-row')).toHaveCount(3);
 
