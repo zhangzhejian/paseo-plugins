@@ -119,9 +119,12 @@ async function nightly(now: number) {
 }
 export async function collect(home: string, kind: Kind, now: number) {
   if (kind === 'nightly') return nightly(now);
-  const { sshHost } = JSON.parse(
+  const source = JSON.parse(
     await readFile(join(home, 'plugin-data', 'personal-workbench', 'daily-source.json'), 'utf8'),
   );
+  // 工作台就装在执行机上：直接读本机记录，不需要给自己配 SSH。
+  if (source.local === true) return command('/usr/bin/python3', ['-', kind, localDay(now)], reader);
+  const { sshHost } = source;
   if (typeof sshHost !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,126}$/.test(sshHost)) throw Error();
   return command(
     '/usr/bin/ssh',
@@ -155,7 +158,7 @@ export function registerDaily(server: PluginServerContext, home: string) {
           s.error =
             kind === 'nightly'
               ? 'GitHub 读取失败，请检查 gh 登录和网络'
-              : '执行机读取失败，请检查 daily-source.json、SSH 和记录文件';
+              : '执行机读取失败，请检查 daily-source.json、记录文件和 SSH（本机读取时不用 SSH）';
         })
         .finally(() => {
           s.busy = false;

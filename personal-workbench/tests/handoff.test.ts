@@ -83,12 +83,12 @@ test('queue groups by what the user must do, longest wait first',()=>{
  assert.deepEqual(groups.find(g=>g.group==='decide')!.tasks.map(t=>t.id),['old','new']);
  assert.equal(groups.reduce((n,g)=>n+g.tasks.length,0),2);
 });
-test('每个会话只归一类，四类相加就是全部；离线会话不算在等你',()=>{
+test('每个会话只归一类，五类相加就是全部；离线会话不算在等你',()=>{
  const now=Date.parse('2026-12-10T00:00:00.000Z');
  assert.deepEqual((['decision','action','blocked','review','running','unknown','accepted'] as const).map(bucket=>kindOf(baseTask({bucket}),now)),['needs','needs','needs','release','running','other','other']);
  assert.equal(kindOf(baseTask({bucket:'decision',stale:true}),now),'other');
  assert.equal(kindOf(baseTask({bucket:'running',stale:true}),now),'other');
- assert.deepEqual([...kinds],['needs','release','running','other']);
+ assert.deepEqual([...kinds],['needs','release','running','other','auto']);
 });
 test('重新打开时用缓存核对期间，旧状态仍归在原来的分页，清单不会先空一下',()=>{
  const now=Date.parse('2026-12-10T00:00:00.000Z'),cached=baseTask({bucket:'decision',stale:true}),live=baseTask({id:'run',bucket:'running',stale:true});

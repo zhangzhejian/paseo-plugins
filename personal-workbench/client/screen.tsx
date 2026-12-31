@@ -10,7 +10,7 @@ import {sessionCache} from './session-cache';
 import {PageMemoryContext} from './page-memory';
 import {memo,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {AppState,View} from 'react-native';
-import {useHandoffs,wrapupOn} from './handoff-bridge';
+import {cardsOn,useHandoffs,wrapupOn} from './handoff-bridge';
 import {applyHandoffs} from '../shared/handoff-view';
 import {useTokens} from './use-tokens';
 import {getPaseoClient,useHosts,openExternalUrl,useRpc,useSubscription,type PluginScreenProps} from '@getpaseo/plugin/client';
@@ -44,7 +44,7 @@ function TaskScreen(props:PluginScreenProps & {onHome:(home:boolean)=>void;onPan
  useEffect(()=>{cache.write(boards);},[cache,boards]);
  const [foreground,setForeground]=useState(AppState.currentState!=='background'&&AppState.currentState!=='inactive'),[retry,setRetry]=useState(0);
  const requests=useRef(new Map<string,()=>void>()),generations=useRef(new Map<string,number>());
- const reader=useMemo(()=>new RemoteReader(hydrate,cache.observations),[hydrate,cache]);
+ const reader=useMemo(()=>new RemoteReader(hydrate,cache.observations,cardsOn),[hydrate,cache]);
  const subscription=useSubscription(changesRpc,{enabled:foreground,retry,host:props.host.id},()=>requests.current.forEach(request=>request()));
  const live=subscription.status==='live';
  useEffect(()=>{const sub=AppState.addEventListener('change',state=>setForeground(state==='active'));return()=>sub.remove();},[]);

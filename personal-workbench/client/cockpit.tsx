@@ -21,7 +21,7 @@ import {Button,IconButton,Pane,Stack,useOwnWidth,type Press} from './ui';
  */
 const none:TokenSource=()=>[];
 type Counts=Record<Kind,number>;
-const empty=():Counts=>({needs:0,release:0,running:0,other:0});
+const empty=():Counts=>({needs:0,release:0,running:0,other:0,auto:0});
 const sum=(c:Counts)=>kinds.reduce((n,k)=>n+c[k],0);
 
 export function Cockpit({tasks,hosts,now,p,kindOf,loading=false,queue,onReady,onPane,usage,onOpen,onShow,liveTokens,host,localHost,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){

@@ -22,9 +22,9 @@ export default function contribute(server:PluginServerContext){
   registerProd(server,home);
   const closeTokens=registerTokens(server,home);
   const store=new Store(join(home,'plugin-data','personal-workbench','reviews.json'));
-  const service=new Service(store),remote=new RemoteRecords(store);
   const changes=new LiveChanges();
   const handoff=registerHandoff(server,join(home,'plugin-data','personal-workbench'),()=>changes.publish());
+  const service=new Service(store,ids=>handoff.store.read(ids)),remote=new RemoteRecords(store);
   server.handle(handoffReadRpc,input=>handoff.store.read(input.agentIds));
   server.handle(handoffCoverageRpc,()=>handoff.store.coverage());
   server.handle(wrapupRpc,(input,ctx)=>handoff.wrapup(ctx.paseo,input.agentId,input.requireMessage));

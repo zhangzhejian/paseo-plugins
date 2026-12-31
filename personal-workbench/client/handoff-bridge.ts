@@ -11,6 +11,8 @@ type Bridge={read:Read;wrapup:Wrapup};
 // Same pattern as the token bridge: each host's copy of the plugin registers its own host-scoped RPC.
 const key=Symbol.for('personal-workbench.handoff-bridges.v2');
 function registry():Map<string,Bridge>{const root=globalThis as typeof globalThis&{[key]?:Map<string,Bridge>};return root[key]??=new Map();}
+/** 某台设备的交接卡；没装新版插件或读取失败时当作没有卡。 */
+export async function cardsOn(hostId:string,ids:string[]){const read=registry().get(hostId)?.read,all:Record<string,HandoffEntry[]>={};if(read)for(let i=0;i<ids.length;i+=500)Object.assign(all,await read(ids.slice(i,i+500)).catch(()=>({})));return all;}
 /** 收尾归档 must run on the host that owns the session. */
 export function wrapupOn(hostId:string){return registry().get(hostId)?.wrapup;}
 export function connectHandoffReader(client:PluginClientContext){

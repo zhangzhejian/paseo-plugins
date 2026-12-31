@@ -1,18 +1,11 @@
 import type {HandoffEntry} from './handoff';
 import {taskKey} from './fleet';
+import {asks,isFresh} from './pick-sessions';
+export {isFresh};
 import {labels,type Bucket,type Task} from './model';
 
-/** Slack between the turn ending (card time) and the host's last update of the session. */
-const FRESH_SLACK_MS=10*60*1000;
 const cardBuckets:Record<HandoffEntry['card']['status'],Bucket>={decide:'decision',act:'action',blocked:'blocked',progress:'running',delivered:'review',discussion:'review'};
 export const statusLabels:Record<HandoffEntry['card']['status'],string>={decide:'待你决定',act:'待你操作',blocked:'未完成',progress:'进行中',delivered:'已交付',discussion:'讨论'};
-
-/** A card describes the latest turn only while no newer turn has started or ended without a card. */
-export function isFresh(entry:HandoffEntry,task:Pick<Task,'status'|'updatedAt'>){
- if(['running','initializing'].includes(task.status))return false;
- const at=Date.parse(entry.at),updated=Date.parse(task.updatedAt);
- return Number.isFinite(at)&&(!Number.isFinite(updated)||at>=updated-FRESH_SLACK_MS);
-}
 
 /**
  * Attach each task's latest card. A fresh card decides the bucket and the one-line result,
@@ -34,26 +27,31 @@ const DAY=24*3600*1000;
 /**
  * Which queue group a task belongs to, or null when it does not need the user.
  * `checking`: its device is re-reading a cached board, so the last known state still counts for that moment.
+ * 自动任务只有真要用户决定或操作时才进来；重复报同一件事的旧运行不算。
  */
 export function queueGroup(task:Task,now=Date.now(),checking=false):QueueGroup|null{
  if(task.stale&&!checking)return null;
  const card=task.handoffFresh?task.handoff?.card:undefined;
- if(card?.status==='progress'){const due=Date.parse(card.nextUpdateBy??'');return Number.isFinite(due)&&due<now?'overdue':null;}
+ if(task.repeated)return null;
+ if(card?.status==='progress'&&!task.auto){const due=Date.parse(card.nextUpdateBy??'');return Number.isFinite(due)&&due<now?'overdue':null;}
  if(task.bucket==='decision')return 'decide';
  if(task.bucket==='action')return 'act';
- if(task.bucket==='blocked')return 'blocked';
+ // 没做完，但卡上没有要用户做的事：留在「其他」里看得到，不算在等用户。
+ if(task.bucket==='blocked'&&!(card?.status==='blocked'&&!asks(card))&&(!task.auto||card&&asks(card)))return 'blocked';
+ if(task.auto)return null;
  if(card?.status==='discussion')return now-Date.parse(task.updatedAt)>DAY?'release':null;
  if(task.bucket==='review')return 'release';
  return null;
 }
 
-/** 每个会话只归一类，四类相加就是全部会话。分页的数量和指挥舱共用这一套。 */
-export type Kind='needs'|'release'|'running'|'other';
-export const kinds:readonly Kind[]=['needs','release','running','other'];
-export const kindLabels:Record<Kind,string>={needs:'在等你',release:'已交付',running:'进行中',other:'其他'};
+/** 每个会话只归一类，五类相加就是全部会话。分页的数量和指挥舱共用这一套。 */
+export type Kind='needs'|'release'|'running'|'other'|'auto';
+export const kinds:readonly Kind[]=['needs','release','running','other','auto'];
+export const kindLabels:Record<Kind,string>={needs:'在等你',release:'已交付',running:'进行中',other:'其他',auto:'自动任务'};
 export function kindOf(task:Task,now=Date.now(),checking=false):Kind{
  const group=queueGroup(task,now,checking);
  if(group)return group==='release'?'release':'needs';
+ if(task.auto)return 'auto';
  return task.bucket==='running'&&(!task.stale||checking)?'running':'other';
 }
 /** 状态由交接卡决定时用卡上的词（例如“讨论”），否则用状态桶的词。 */

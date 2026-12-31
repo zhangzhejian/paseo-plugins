@@ -11,7 +11,7 @@ const counts=()=>page.getByRole('tab').evaluateAll(all=>all.map(t=>t.getAttribut
 const home=async()=>{const reset=b('清除筛选');if(await reset.count())await reset.first().click();await b('指挥中心页面').click();await expect(deck).toBeVisible();};
 try{
  await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?busy&home&dark');await expect(deck).toBeVisible();
- await expect(page.getByTestId('home-task')).toHaveCount(4);await b('工作收件箱页面').click();await expect.poll(counts).toEqual(['在等你 12','已交付 12','进行中 6','其他 6','全部 36']);checks.push('四类会话互不重叠，加起来等于全部');
+ await expect(page.getByTestId('home-task')).toHaveCount(4);await b('工作收件箱页面').click();await expect.poll(counts).toEqual(['在等你 12','已交付 12','进行中 6','其他 6','自动任务 0','全部 36']);checks.push('五类会话互不重叠，加起来等于全部');
  await tab('全部').click();await expect(rows()).toHaveCount(36);await page.reload();await expect(deck).toBeVisible();checks.push('带 home 参数重开回到指挥舱');
  await page.screenshot({path:`${out}/home.png`});
  for(const width of [320,390,768]){await page.setViewportSize({width,height:900});await fits(`指挥舱 ${width}px 横向溢出`);await expect(b('指挥中心页面'),`${width}px 看不全当前分页`).toBeInViewport({ratio:1});}checks.push('320/390/768px 无横向溢出，当前分页看得全');
@@ -32,7 +32,7 @@ try{
  await expect(matrix.getByText('在等你',{exact:true})).toBeVisible();
  await expect(matrix.locator('canvas').first()).toHaveAttribute('aria-label','在等你 12');
  await expect.poll(blocks).toEqual({needs:12,release:12,running:6,other:6});
- await expect(matrix).toHaveAttribute('aria-label',/在等你 12，已交付 12，进行中 6，其他 6，共 36 个会话/);checks.push('点阵屏的色块与 36 个会话一一对应');
+ await expect(matrix).toHaveAttribute('aria-label',/在等你 12，已交付 12，进行中 6，其他 6，自动任务 0，共 36 个会话/);checks.push('点阵屏的色块与 36 个会话一一对应');
  // 悬停说明是哪个会话，点击打开它。提示框要盖住下方内容：临时允许命中，看框内各点最上层是不是它自己。
  const hover=async area=>{
   const box=await area.boundingBox();
@@ -53,7 +53,7 @@ try{
  await page.setViewportSize({width:1440,height:1100});await home();
  await b('工作收件箱页面').click();
  const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('no-match-home-20261204');
- await expect.poll(counts).toEqual(['在等你 0','已交付 0','进行中 0','其他 0','全部 0']);
+ await expect.poll(counts).toEqual(['在等你 0','已交付 0','进行中 0','其他 0','自动任务 0','全部 0']);
  await b('指挥中心页面').click();await expect.poll(blocks).toEqual({needs:12,release:12,running:6,other:6});
  checks.push('会话搜索不影响全局首页');
  // 动效：运行、暂停后画面静止、恢复、系统减少动态效果、滚出屏幕即暂停。只截点阵：旁边按钮的圆角每次截图会有一两个像素的抗锯齿误差。
