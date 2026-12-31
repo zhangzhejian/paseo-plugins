@@ -1,4 +1,4 @@
-import {useCallback,useMemo,useRef} from 'react';
+import {useCallback,useLayoutEffect,useMemo,useRef} from 'react';
 import {Pressable,Text,View,type ViewStyle} from 'react-native';
 import {taskKey} from '../shared/fleet';
 import {kindLabels,kinds,stateLabel,type Kind} from '../shared/handoff-view';
@@ -9,13 +9,14 @@ import {WaitMatrix,type MatrixItem} from './matrix';
 import {StatusMotion} from './motion';
 import type {OverviewProps,TokenSource} from './overview';
 import {HostDot,hostWords} from './page-status';
-import {baseName,headline,plain,projectName} from './task-text';
+import {HomeLinks} from "./home-links";
+import {ask,baseName,headline,plain,projectName} from './task-text';
 import {kindBucket,tone,type} from './theme';
 import {TokenPanes} from './token-panes';
 import {Button,IconButton,Pane,Stack,useOwnWidth,type Press} from './ui';
 
 /**
- * 指挥舱：点阵屏看全局，下面依次是 Token 的流速、用量和排行，项目构成，设备。数字、亮点和柱子都来自真实数据；
+ * 指挥中心：待处理队列、会话分布、项目与设备、用量。数字、亮点和柱子都来自真实数据；
  * 只有点阵屏上移动的扫光是装饰。循环动效由 useMotionEnabled 控制，暂停或系统减少动态效果时全部停止。
  */
 const none:TokenSource=()=>[];
@@ -23,8 +24,10 @@ type Counts=Record<Kind,number>;
 const empty=():Counts=>({needs:0,release:0,running:0,other:0});
 const sum=(c:Counts)=>kinds.reduce((n,k)=>n+c[k],0);
 
-export function Cockpit({tasks,hosts,now,p,kindOf,loading=false,next,onOpen,onShow,liveTokens,host,localHost,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){
+export function Cockpit({tasks,hosts,now,p,kindOf,loading=false,queue,onReady,onPane,usage,onOpen,onShow,liveTokens,host,localHost,narrowed=false,openAgent,effects,onToggleEffects}:OverviewProps&{effects:boolean;onToggleEffects:()=>void}){
  const root=useRef<View>(null),[width,onWidth]=useOwnWidth(root),two=width>=900,wide=width>=620;
+ // 首次量宽后才挂载内容，首帧绘制前恢复滚动位置。
+ useLayoutEffect(()=>{if(width)onReady?.();},[width]);
  const counts=empty(),projects=new Map<string,Counts>(),perHost=new Map<string,Counts>();
  for(const t of tasks){
   const kind=kindOf(t),project=projects.get(projectOf(t))??empty(),host=t.hostId??(hosts.length===1?hosts[0].id:''),device=perHost.get(host)??empty();
@@ -41,7 +44,7 @@ export function Cockpit({tasks,hosts,now,p,kindOf,loading=false,next,onOpen,onSh
 
  // 量到宽度前只占位：里面的点阵和柱状图自己也要量宽，先按错的布局画一遍会量错。
  if(!width)return <View ref={root} testID="cockpit" onLayout={onWidth}/>;
- const projectTable=<Pane title="项目" p={p} testID="cockpit-projects" last={two||hosts.length<=1}>
+ const projectTable=<Pane title="项目" p={p} testID="cockpit-projects" last>
   <View style={{marginHorizontal:-8}}>
    {!!table.length&&<View style={{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:8,height:22}}><Text style={{...head,flex:1}}>名称</Text><Text style={{...head,flex:1.3}}>会话构成</Text><Text style={{...head,width:40,textAlign:'right'}}>在等你</Text><Text style={{...head,width:30,textAlign:'right'}}>合计</Text></View>}
    {table.slice(0,10).map(x=><Pressable key={x.key} testID="cockpit-project" accessibilityRole="button" accessibilityLabel={`项目：${baseName(x.key)}`} onPress={()=>onShow({project:x.key})} style={state=>({...hover(state),flexDirection:'row',alignItems:'center',gap:12,height:30,paddingHorizontal:8,borderRadius:5})}>
@@ -53,28 +56,53 @@ export function Cockpit({tasks,hosts,now,p,kindOf,loading=false,next,onOpen,onSh
    {!table.length&&<Text style={{...type.meta,color:p.muted,paddingHorizontal:8}}>{loading?'正在核对会话…':'当前范围没有会话。'}</Text>}
   </View>
  </Pane>;
- const devices=hosts.length>1&&<Pane title="设备" p={p} last>
+ const devices=!!hosts.length&&<Pane title="设备" p={p} last={!onPane}>
   <View style={{marginHorizontal:-8}}>{hosts.map(h=>{const c=perHost.get(h.id)??empty();return <Pressable key={h.id} accessibilityRole="button" accessibilityLabel={`设备：${h.label}`} onPress={()=>onShow({host:h.id})} style={state=>({...hover(state),flexDirection:'row',alignItems:'center',gap:9,height:30,paddingHorizontal:8,borderRadius:5})}>
-   <HostDot host={h} p={p}/><Text numberOfLines={1} style={{color:p.ink,fontSize:13,lineHeight:18,flex:1,minWidth:0}}>{h.label}</Text><Text style={{...type.code,color:p.muted}}>{/* 刚回来核对缓存时只变圆点，不插进文字。 */h.status==='online'||h.status==='cached'?'':`${hostWords[h.status]} · `}{c.needs?<Text style={{color:tone('decision',p).text}}>{c.needs} 在等你 · </Text>:''}{sum(c)} 个</Text>
+   <HostDot host={h} p={p}/><Text numberOfLines={1} style={{color:p.ink,fontSize:13,lineHeight:18,flex:1,minWidth:0}}>{h.label}</Text><Text style={{...type.code,color:['offline','error','connecting'].includes(h.status)?tone('decision',p).text:p.muted}}>{/* 刚回来核对缓存时只变圆点，不插进文字。 */h.status==='online'||h.status==='cached'?'':`${hostWords[h.status]} · `}{c.needs?<Text style={{color:tone('decision',p).text}}>{c.needs} 在等你 · </Text>:''}{sum(c)} 个</Text>
   </Pressable>;})}</View>
  </Pane>;
 
+ const next=queue[0],line={borderBottomWidth:1,borderBottomColor:p.line};
+ const left=two?{flex:1.3,minWidth:0,borderRightWidth:1,borderRightColor:p.line}:line;
+ const right=two?{flex:1,minWidth:0}:{};
+ const row=two?{flexDirection:'row' as const,...line}:line;
  return <View ref={root} testID="cockpit" onLayout={onWidth} style={{borderWidth:1,borderColor:p.line,borderRadius:10,overflow:'hidden',backgroundColor:p.bg}}>
-  <View testID="cockpit-hero" style={{paddingHorizontal:wide?20:14,paddingTop:12,paddingBottom:14,gap:12,borderBottomWidth:1,borderBottomColor:p.line,zIndex:3}}>
-   {/* 只说明颜色；数量就在上面的分页标签里，不再写一遍。 */}
-   <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',columnGap:16,rowGap:4}}>
-    {kinds.map(k=>{const bucket=kindBucket[k];return <View key={k} style={{flexDirection:'row',alignItems:'center',gap:6}}>
-     {k==='running'&&counts[k]?<StatusMotion bucket="running" color={color(k)} p={p} size={12}/>:<Glyph mark={bucket==='running'?'unknown':bucket} color={color(k)} cut={p.bg} size={12}/>}
-     <Text style={{color:p.sub,...type.meta}}>{kindLabels[k]}</Text>
-    </View>;})}
-    <View style={{flexDirection:'row',alignItems:'center',gap:8,marginLeft:'auto'}}>
+  <View style={{...row,zIndex:3}}>
+   <View style={left}>
+    <Pane title="需要你处理" p={p} last right={next?<Button label="处理下一件" trailing="right" onPress={()=>onOpen(next)} p={p} kind="primary" small/>:undefined}>
+     {queue.map((task,i)=><Pressable key={taskKey(task)} testID="home-task" accessibilityRole="button" onPress={()=>onOpen(task)}
+       style={state=>({...hover(state),marginHorizontal:-8,paddingHorizontal:8,paddingVertical:8,gap:3,borderTopWidth:i?1:0,borderTopColor:p.line})}>
+       <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
+        <Text style={{...type.meta,color:tone('decision',p).text}}>{stateLabel(task)}</Text>
+        <Text numberOfLines={1} style={{...type.meta,color:p.muted,flex:1}}>{projectName(task)}</Text>
+        <Text style={{...type.meta,color:p.muted}}>{age(task.updatedAt,now)}更新</Text>
+       </View>
+       <Text numberOfLines={1} style={{fontSize:14,lineHeight:20,color:p.ink}}>{plain(ask(task)||headline(task))}</Text>
+     </Pressable>)}
+     {!next&&<Text style={{...type.body,paddingVertical:20,color:p.muted}}>{loading?'正在同步待处理事项…':hosts.some(h=>h.status!=='online')?'已同步的会话中暂无待处理事项':'暂无待处理事项'}</Text>}
+     <Button label={next?`查看全部 ${counts.needs} 件`:'打开工作收件箱'} kind="ghost" small p={p} onPress={()=>onShow({kind:'needs'})}/>
+    </Pane>
+   </View>
+   <View testID="cockpit-hero" style={{...right,paddingHorizontal:wide?18:12,paddingVertical:14,gap:14,justifyContent:'center'}}>
+    <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
+     <Text style={{fontSize:13,fontWeight:'600',color:p.ink}}>会话活动</Text>
+     <View style={{flex:1,alignItems:'flex-start'}}><Button label={`全部 ${loading&&!total?'—':total}`} kind="ghost" small p={p} onPress={()=>onShow({})}/></View>
      <IconButton label={effects?'暂停指挥舱动效':'开启指挥舱动效'} icon={effects?'pause':'play'} onPress={onToggleEffects} p={p}/>
-     {!!next&&<Button label="处理下一件" trailing="right" onPress={()=>onOpen(next)} p={p} kind="primary" small/>}
+    </View>
+   <WaitMatrix onNeeds={()=>onShow({kind:"needs"})} value={needs} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={needs===null?'正在核对会话':`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
+
+    <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6}}>
+     {kinds.map(k=>{const bucket=kindBucket[k];return <Pressable key={k} accessibilityRole="button" accessibilityLabel={kindLabels[k]+' '+(loading&&!counts[k]?'—':counts[k])} onPress={()=>onShow({kind:k})} style={state=>({...hover(state),flexDirection:'row',alignItems:'center',gap:5,paddingVertical:6})}>
+      {k==='running'&&counts[k]?<StatusMotion bucket="running" color={color(k)} p={p} size={12}/>:<Glyph mark={bucket==='running'?'unknown':bucket} color={color(k)} cut={p.bg} size={12}/>}
+      <Text style={{color:p.sub,...type.meta}}>{kindLabels[k]} {loading&&!counts[k]?'—':counts[k]}</Text>
+     </Pressable>;})}
     </View>
    </View>
-   <WaitMatrix value={needs} items={dots} p={p} now={now} onOpen={key=>{const task=tasks.find(t=>taskKey(t)===key);if(task)onOpen(task);}} label={needs===null?'正在核对会话':`会话分布：${kinds.map(k=>`${kindLabels[k]} ${counts[k]}`).join('，')}，共 ${total} 个会话；越靠左越久没有更新`}/>
   </View>
-  <TokenPanes source={liveTokens??none} host={host} localHost={localHost} narrowed={narrowed} width={width} openAgent={openSession} p={p}/>
-  {two&&devices?<View style={{flexDirection:'row'}}><View style={{flex:3,minWidth:0,borderRightWidth:1,borderRightColor:p.line}}>{projectTable}</View><View style={{flex:2,minWidth:0}}>{devices}</View></View>:<>{projectTable}{devices}</>}
+  <View style={row}>
+   <View style={left}>{projectTable}</View>
+   <View style={right}>{devices}{onPane&&<HomeLinks p={p} open={onPane} now={now}/>}</View>
+  </View>
+  <TokenPanes usageRequest={usage} source={liveTokens??none} host={host} localHost={localHost} narrowed={narrowed} width={width} openAgent={openSession} p={p}/>
  </View>;
 }

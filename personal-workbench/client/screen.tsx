@@ -32,7 +32,7 @@ function Kept({on,children}:{on:boolean;children:ReactNode}){
  const opened=useRef(on);if(on)opened.current=true;
  return opened.current?<View style={{flex:1,display:on?'flex':'none'}}><Frozen on={on}>{children}</Frozen></View>:null;
 }
-function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;daily:boolean;focus?:BoardProps['focus'];onInbox:(task?:Task)=>void}){
+function TaskScreen(props:PluginScreenProps & {onHome:(home:boolean)=>void;onPane:(pane:number)=>void;unified:boolean;prod:boolean;daily:boolean;focus?:BoardProps['focus'];onInbox:(task?:Task)=>void}){
  const get=useRpc(boardRpc),detail=useRpc(detailRpc),hydrate=useRpc(remoteReadRpc),readHandoffs=useRpc(handoffReadRpc),wrapupLocal=useRpc(wrapupRpc);
  const receiptRead=useRpc(replyReceiptReadRpc),receiptClaim=useRpc(replyReceiptClaimRpc),receiptSent=useRpc(replyReceiptSentRpc);
  const listed=useHosts();
@@ -67,7 +67,7 @@ function TaskScreen(props:PluginScreenProps & {unified:boolean;prod:boolean;dail
  const liveTokens=useMemo<BoardProps['liveTokens']>(()=>{const local={id:props.host.id,label:props.host.label},kept=cache.tokens;return function useLiveTokens(range,minutes,visible){return useTokens(local,range,minutes,visible,{kept}).devices;};},[props.host.id,props.host.label]);
  const palette=usePalette(props.theme);
  const syncState=!foreground?'paused':activeViews.some(h=>h.status==='error'||h.status==='offline')?'fallback':activeViews.some(h=>h.status==='loading'||h.status==='connecting')?'connecting':activeViews.every(h=>h.sync==='live')?'live':'fallback';
- return <PageMemoryContext.Provider value={cache.pages}>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<Kept on={props.daily}><DailyView p={palette} visible={foreground&&props.daily} online={id=>hosts.some(h=>h.serverId===id&&h.status==='online')} open={({agentId,serverId})=>{if(!props.navigation)throw Error('当前客户端不支持会话跳转');return props.navigation.openAgent({agentId,serverId});}}/></Kept><Kept on={props.prod}><ProdView dispatches={cache.dispatches} p={palette} tasks={board.tasks} checking={checking} reply={replyApi} launch={launchApi} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} visible={foreground&&props.prod} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><Kept on={props.unified}><InboxView launch={launchApi} dispatches={cache.dispatches} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} inbox={props.onInbox} p={palette} tasks={board.tasks} checking={checking} reply={replyApi} visible={foreground&&props.unified} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView ui={cache.ui} liveTokens={liveTokens} replyApi={replyApi} localHost={props.host.id} focus={props.focus} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
+ return <PageMemoryContext.Provider value={cache.pages}>{hosts.map(host=><HostSync key={host.serverId} host={host} cached={!!boards[host.serverId]} local={host.serverId===props.host.id} live={host.serverId===props.host.id&&live} foreground={foreground} get={get} reader={reader} requests={requests} generations={generations} setBoards={setBoards} setViews={setViews}/>)}<Kept on={props.daily}><DailyView p={palette} visible={foreground&&props.daily} online={id=>hosts.some(h=>h.serverId===id&&h.status==='online')} open={({agentId,serverId})=>{if(!props.navigation)throw Error('当前客户端不支持会话跳转');return props.navigation.openAgent({agentId,serverId});}}/></Kept><Kept on={props.prod}><ProdView dispatches={cache.dispatches} p={palette} tasks={board.tasks} checking={checking} reply={replyApi} launch={launchApi} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} visible={foreground&&props.prod} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><Kept on={props.unified}><InboxView launch={launchApi} dispatches={cache.dispatches} openMade={m=>m.agentId?props.navigation?.openAgent({agentId:m.agentId,serverId:m.hostId}):props.navigation?.openWorkspace({workspaceId:m.workspaceId,serverId:m.hostId})} inbox={props.onInbox} p={palette} tasks={board.tasks} checking={checking} reply={replyApi} visible={foreground&&props.unified} host={props.host.label} open={t=>props.navigation?.openAgent({agentId:t.id,serverId:t.hostId??props.host.id})}/></Kept><View style={{flex:1,display:props.unified||props.prod||props.daily?'none':'flex'}}><BoardView onHome={props.onHome} onPane={props.onPane} ui={cache.ui} liveTokens={liveTokens} replyApi={replyApi} localHost={props.host.id} focus={props.focus} board={board} loading={activeViews.some(h=>h.status==='loading')} error={error} palette={palette} syncState={syncState}
   refresh={()=>requests.current.forEach(request=>request())}
   detail={async(id,hostId=props.host.id)=>{const host=requireHost(hostId);const task=hostId===props.host.id?await detail({id}):await reader.detail(getPaseoClient(hostId),{id:hostId,label:host.label},id);return withCard({...task,hostId,hostLabel:host.label,stale:false});}}
   missingCards={handoffs.missing}
@@ -88,11 +88,19 @@ export function Screen(props:PluginScreenProps){
 function HostScreen(props:PluginScreenProps){
  const ui=useMemo(()=>sessionCache(props.host.id).ui,[props.host.id]);
  // 侧栏的「查看用量」带参数打开：直接到指挥舱。每次点击的时间不同，已经打开时也会切过去。
- const asked=props.params?.view==='tokens'?Number(props.params.at)||1:0,[pane,setPane]=useState(()=>asked?0:ui.pane),[focus,setFocus]=useState<BoardProps['focus']>(asked?{tab:'home',at:asked}:undefined);
+ const asked=props.params?.view==='tokens'?Number(props.params.at)||1:0,[pane,setPane]=useState(()=>asked?0:ui.pane),[focus,setFocus]=useState<BoardProps['focus']>(asked?{tab:'home',at:asked,usage:true}:undefined);
  useEffect(()=>{ui.pane=pane;},[ui,pane]);
- useEffect(()=>{if(asked){setFocus({tab:'home',at:asked});setPane(0);}},[asked]);
+ useEffect(()=>{if(asked){setFocus({tab:'home',at:asked,usage:true});setPane(0);}},[asked]);
  const p=usePalette(props.theme);
- return <View style={{flex:1,backgroundColor:p.bg}}><PaneTabs value={pane} onChange={setPane} p={p}/><TaskScreen unified={pane===1} prod={pane===2} daily={pane===3} focus={focus} onInbox={task=>{setFocus({key:task&&taskKey(task),at:Date.now()});setPane(0);}} key={props.host.id} {...props}/></View>;
+ const [home,setHome]=useState(()=>!!asked||!ui.tab||ui.tab==='home');
+ // 工作台的前两个入口共用同一份会话数据和详情。
+ const navigate=(index:number)=>{
+   if(index<2){
+     if(home!==(index===0))setFocus({tab:index===0?'home':'needs',at:Date.now()});
+     setPane(0);
+   }else setPane(index-1);
+ };
+ return <View style={{flex:1,backgroundColor:p.bg}}><PaneTabs value={pane?pane+1:home?0:1} onChange={navigate} p={p}/><TaskScreen onHome={setHome} onPane={navigate} unified={pane===1} prod={pane===2} daily={pane===3} focus={focus} onInbox={task=>{setFocus({key:task&&taskKey(task),at:Date.now()});setPane(0);}} key={props.host.id} {...props}/></View>;
 }
 
 type Host={serverId:string;label:string;status:string};

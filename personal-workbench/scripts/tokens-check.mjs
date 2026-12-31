@@ -13,7 +13,7 @@ const status=(hostId,value)=>page.evaluate(detail=>window.dispatchEvent(new Cust
 const reads=()=>page.evaluate(()=>window.__tokenLiveReads??0);
 try{
  await page.setViewportSize({width:1440,height:1100});await page.goto(base+'/?fleet&usage&dark');
- await speed(30);await expect(tab('指挥舱')).toHaveAttribute('aria-selected','true');checks.push('从侧栏「查看用量」打开时直接到指挥舱');
+ await speed(30);await expect(b('指挥中心页面')).toHaveAttribute('aria-pressed','true');checks.push('从侧栏「查看用量」打开时直接到指挥舱');
  await expect(panes).toContainText('输出最快的会话 · 近 2 分钟平均');await tile('今日','30\\.0万');await tile('近 30 天','900\\.0万');await expect(notes).toContainText('测试服务器：未接入，没有计入');await expect(notes).toContainText('不是订阅账单（开发服务器 未计入 · 3,000 tokens 无单价）');checks.push('两台设备合计；未接入的设备写明没有计入');
  await page.screenshot({path:`${out}/desktop.png`});
 
@@ -32,17 +32,15 @@ try{
  await expect(ranking.getByRole('button',{name:/Codex 会话/})).toHaveCount(0);await expect(ranking.getByText(/Codex 会话/).first()).toBeVisible();checks.push('排行可按模型、项目、会话、来源、设备看；会话在它所在的设备上打开，只有别的设备上的才写设备名');
 
  // 切走再回来：停止读取，选择和上次的数还在，第一帧不能先空一下。
- await tab('在等你').click();await page.waitForTimeout(300);const idle=await reads();await page.waitForTimeout(5600);expect(await reads(),'离开指挥舱后仍在读取').toBe(idle);
- const first=await tab('指挥舱').evaluate(async el=>{el.click();await new Promise(r=>requestAnimationFrame(r));return document.querySelector('[data-testid="token-panes"]')?.innerText??'';});
+ await b('工作收件箱页面').click();await page.waitForTimeout(300);const idle=await reads();await page.waitForTimeout(5600);expect(await reads(),'离开指挥舱后仍在读取').toBe(idle);
+ const first=await b('指挥中心页面').evaluate(async el=>{el.click();await new Promise(r=>requestAnimationFrame(r));return document.querySelector('[data-testid="token-panes"]')?.innerText??'';});
  expect(first).toContain('210.0万');expect(first).toMatch(/30\s*tok\/s/);expect(first).not.toContain('—');await expect(pick('会话')).toHaveAttribute('aria-checked','true');
  await page.getByRole('button',{name:'统一待办页面',exact:true}).click();await page.waitForTimeout(300);const hidden=await reads();await page.waitForTimeout(5600);expect(await reads(),'切到统一待办后仍在读取').toBe(hidden);
- await page.getByRole('button',{name:'工作收件箱页面',exact:true}).click();await expect.poll(reads).toBeGreaterThan(hidden);checks.push('看不见时不读取；回来时先显示上次的数，再更新');
+ await page.getByRole('button',{name:'指挥中心页面',exact:true}).click();await expect.poll(reads).toBeGreaterThan(hidden);checks.push('看不见时不读取；回来时先显示上次的数，再更新');
 
  await status('remote-a','offline');await speed(10);await tile('近 7 天','210\\.0万');await expect(notes).toContainText(/开发服务器：离线，用量停在 \d\d:\d\d/);await expect(ranking.getByRole('button',{name:'打开会话：远程高用量任务，在 开发服务器 上',exact:true})).toHaveCount(0);checks.push('离线设备保留用量并写明时间，不计入流速，会话不能点开');
  await status('remote-a','online');await speed(30);
- await b('筛选').click();await page.getByTestId('filter-panel').getByRole('button',{name:/^开发服务器 · /}).click();await speed(20);await tile('今日','20\\.0万');await expect(pick('设备')).toHaveCount(0);await b('清除筛选').click();await speed(30);
- const search=page.getByRole('textbox',{name:'搜索会话',exact:true});await search.fill('本机');await expect(usage).toContainText('全部项目');await speed(30);await search.fill('');checks.push('设备筛选对 Token 生效；按项目或搜索筛选时写明是全部项目');
-
+ await b('开发服务器').click();await speed(20);await tile('今日','20\.0万');await expect(pick('设备')).toHaveCount(0);await b('全部设备').click();await speed(30);checks.push('用量详情独立筛选设备');
  // 慢设备：范围和数字始终配对，加载前后高度不变。
  await page.goto(base+'/?fleet&usage&dark&tokenDelay=700');await panes.waitFor();const before=(await panes.boundingBox()).height;await tile('近 30 天','900\\.0万');expect((await panes.boundingBox()).height,'读到用量后高度变了').toBe(before);
  await page.evaluate(()=>{window.__pairs=new Set();const box=document.querySelector('[data-testid="token-usage"]');const note=()=>{const text=[...box.querySelectorAll('[aria-label]')].map(n=>n.getAttribute('aria-label')).find(t=>/^近 \d+ 天 /.test(t));window.__pairs.add(text.split('，')[0]);};note();new MutationObserver(note).observe(box,{subtree:true,childList:true,characterData:true,attributes:true});});

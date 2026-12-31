@@ -90,8 +90,8 @@ try{
   results.push({mode,run,...frames,styleElements,paints:paints.length,paintMs:+(paints.reduce((sum,e)=>sum+e.dur,0)/1000).toFixed(2),taskMs:delta('TaskDuration'),styleMs:delta('RecalcStyleDuration'),layoutMs:delta('LayoutDuration')});
   console.log(JSON.stringify(results.at(-1)));
   if(mode==='live'){
-   await page.getByRole('tab',{name:/^全部/}).click();await page.getByRole('button',{name:`查看：Live update ${frames.updates-1}`,exact:true}).waitFor();
-   await page.getByRole('tab',{name:'指挥舱',exact:true}).click();await page.getByTestId('matrix-hero').waitFor();
+   await page.getByRole('button',{name:'工作收件箱页面'}).click();await page.getByRole('tab',{name:/^全部/}).click();await page.getByRole('button',{name:`查看：Live update ${frames.updates-1}`,exact:true}).waitFor();
+   await page.getByRole('button',{name:'指挥中心页面',exact:true}).click();await page.getByTestId('matrix-hero').waitFor();
   }
  }
  assert.ok(await page.getByTestId('matrix-hero').isVisible());

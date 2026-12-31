@@ -19,7 +19,7 @@ try{
   const url=(process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5187')+'/?fleet';
   await page.goto(url);
   const all=page.getByRole('tab',{name:/^全部/});
-  await all.click();
+  await shell.click();await all.click();
   const search=page.getByPlaceholder('搜索会话或项目');
   await search.fill('任务');
   const remote=page.getByTestId('task-row').filter({hasText:'测试机任务'});
@@ -123,10 +123,11 @@ try{
   }
   await page.setViewportSize({width:1200,height:460});
   await page.goto(url+'&desk&dispatch&busy&cards');
+  await button('用量详情').click();
   await expect(page.getByTestId('token-ranking')).toContainText('GPT 演示模型');
   await expect(button('刷新')).toBeEnabled();
   await unchanged('工作收件箱 · 指挥舱的数量和 Token');
-  await all.click();
+  await shell.click();await all.click();
   await expect(page.getByTestId('task-row')).toHaveCount(3);
 
   await go('统一待办');

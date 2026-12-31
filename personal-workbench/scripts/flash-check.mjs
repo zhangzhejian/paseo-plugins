@@ -62,7 +62,7 @@ async function cockpit(){
    await page.setViewportSize(viewport);await page.waitForTimeout(120);assert.deepEqual(await pixels(page),original,'恢复宽度后点阵应与原来一致');
   }
   await page.screenshot({path:`${out}/after.png`});
-  await page.getByRole('tab',{name:/^全部/}).click();await page.getByRole('button',{name:'查看：Live update 59',exact:true}).waitFor();
+  await page.getByRole('button',{name:'工作收件箱页面'}).click();await page.getByRole('tab',{name:/^全部/}).click();await page.getByRole('button',{name:'查看：Live update 59',exact:true}).waitFor();
  }finally{await page.close();}
 }
 async function queue(){
@@ -83,8 +83,8 @@ async function switching(){
   result.switches=0;
   for(const width of [1440,1180,900,390]){
    await page.setViewportSize({width,height:1000});
-   for(const [query,opening,names] of [['/?busy&home&dark',[],['在等你','指挥舱','全部','指挥舱']],['/?fleet&dark',['统一待办','Prod 发布','每日检查'],['工作收件箱','统一待办','Prod 发布','每日检查','工作收件箱','在等你','统一待办','工作收件箱']]]){
-    const target=name=>['工作收件箱','统一待办','Prod 发布','每日检查'].includes(name)?page.getByRole('button',{name:name+'页面'}):page.getByRole('tab',{name:new RegExp(`^${name}( \\d+)?$`)});
+   for(const [query,opening,names] of [['/?busy&home&dark',[],['工作收件箱','在等你','指挥中心','工作收件箱','全部','指挥中心']],['/?fleet&dark',['统一待办','Prod 发布','每日检查'],['工作收件箱','统一待办','Prod 发布','每日检查','工作收件箱','在等你','统一待办','工作收件箱']]]){
+    const target=name=>['指挥中心','工作收件箱','统一待办','Prod 发布','每日检查'].includes(name)?page.getByRole('button',{name:name+'页面'}):page.getByRole('tab',{name:new RegExp(`^${name}( \\d+)?$`)});
     await page.goto(new URL(query,base).href);await target(names[0]).waitFor();await page.waitForTimeout(500);
     // 第一次打开时数据陆续到达，内容本来就会变，只要求宽屏在首帧就把工具栏排成一行。
     for(const name of opening){
