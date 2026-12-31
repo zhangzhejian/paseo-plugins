@@ -34,7 +34,7 @@ function Composer({task,api,p,openAgent,preview,children,suggestion,recommend,wi
  const [draft,setDraft]=useState<Draft>(()=>drafts.get(k)??blank()),[busy,setBusy]=useState(false),[expanded,setExpanded]=useState(()=>!!drafts.get(k));
  const patch=(change:Partial<Draft>|((d:Draft)=>Draft))=>setDraft(d=>{const next=typeof change==='function'?change(d):{...d,...change};drafts.set(k,next);return next;});
  const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);try{await fn();}catch(e){patch({error:e instanceof Error?e.message:String(e)});}finally{lock.current=false;setBusy(false);}};
- const shortcut=replyChoices({...task,reply:task.reply||`【需要你决定】${task.summary}\n${(task.card??[]).map(l=>'- '+l).join('\n')}`}).choices.find(c=>c.recommended);
+ const shortcut=task.handoffFresh?undefined:replyChoices({...task,reply:task.reply||`【需要你决定】${task.summary}\n${(task.card??[]).map(l=>'- '+l).join('\n')}`}).choices.find(c=>c.recommended);
  const prepare=(useRecommendation=false)=>run(async()=>{
   const prepared=await api.prepare(task),receipt=prepared.receipt;
   patch(d=>({...d,prepared,error:'',editing:!!d.text||!!receipt,...(receipt?{text:receipt.text,result:receipt.state}:{})}));

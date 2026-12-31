@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {z} from 'zod';
 import {HANDOFF_CONVENTION,WRAPUP_PROMPT,canArchiveAfter,handoffSchema,parseHandoff,type Handoff} from '../shared/handoff';
 import {HandoffStore} from './handoff-store';
+import {reviewRoutine} from '../shared/priority';
 import {onlyPicks} from '../shared/reply-choice';
 import {findBinary,runFork,type ForkTarget} from './fork-card';
 type PaseoApi=PluginHandlerContext['paseo'];
@@ -33,13 +34,22 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  void settings.read().then(readSettings).catch(()=>{});
  const stopSettings=settings.subscribe(readSettings);
  const injected=new Set<string>(),pending=new Map<string,Handoff>(),forking=new Set<string>();
+ const reviewed=new Set<string>();
  // Sessions being wrapped up. `sent` until the wrap-up turn ends; then the card whose decision or pending check still stands between the session and the archive.
  const wrapping=new Map<string,'sent'|Handoff>();
 
  const tool=defineAgentTool({name:'handoff',title:'提交交接卡',description:'每一轮结束前调用一次，提交给用户看的结构化交接卡。校验不通过会返回修改说明，改好后重新调用。',input:handoffSchema,
-  execute(input,{agent}){
+  async execute(input,{agent}){
    const result=parseHandoff(input);
    if(!result.ok)return {isError:true,text:`交接卡没有通过校验，请按下面的说明修改后重新调用 handoff：\n- ${result.problems.join('\n- ')}`};
+   if(!reviewed.has(agent.id)&&reviewRoutine(result.card)){
+    reviewed.add(agent.id);
+    // 历史只触发一次额外提醒，不引用旧文本，更不能用旧选项替用户批准新动作。
+    const previous=await store.read([agent.id]).then(rows=>rows[agent.id]).catch(()=>[]);
+    const repeat=previous.some(entry=>entry.card.decisions.some(d=>d.question===result.card.decisions[0].question));
+    const note=repeat?'同一会话曾问过相同问题。核对用户当时的决定是否仍适用，把可复用的做法写入本次交接，不能把旧决定当新授权。':'';
+    return {isError:true,text:note+'这项测试请示可能已有授权。先核对本任务限制、已有批准和可用测试资源。明确覆盖时自行做完并验证，再交结果。未覆盖、用户要求逐次确认或仍无法判断时，写清实际缺口，直接重新交卡，保留用户的决定。此提示不构成授权。'};
+   }
    pending.set(agent.id,result.card);injected.add(agent.id);
    writeFileSync(marker(agent.id),new Date().toISOString(),{mode:0o600});
    return {text:'交接卡已记录。'};
@@ -54,10 +64,11 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  });
 
  const offBefore=server.addHook('agent.turn.before',async({agent})=>{
-  pending.delete(agent.id);rmSync(marker(agent.id),{force:true});
+  reviewed.delete(agent.id);pending.delete(agent.id);rmSync(marker(agent.id),{force:true});
  });
 
  const offAfter=server.addHook('agent.turn.after',async({agent,turnId,outcome},{paseo})=>{
+  reviewed.delete(agent.id);
   const wrap=wrapping.get(agent.id);wrapping.delete(agent.id);
   if(agent.background||!injected.has(agent.id)&&!pending.has(agent.id)&&!wrap)return;
   const at=new Date().toISOString();let card=pending.get(agent.id);pending.delete(agent.id);

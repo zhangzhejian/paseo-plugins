@@ -57,6 +57,7 @@ const rpc:Record<string,(input:any)=>Promise<any>>={
  'inbox.plans':async input=>plans.slice(input.offset,input.offset+10),
  'inbox.arrange':async input=>{plans=plans.filter(x=>!input.ids.includes(x.id));if(input.kind!=='恢复')plans.push(...input.ids.map((id:string)=>({id,kind:input.kind,until:input.until})));return true},
  'workbench.prod.read':prodPreview,
+ 'workbench.prod.acceptance-count':async()=>({at:Date.now(),busy:false,count:new URLSearchParams(location.search).has('batch')?35:1}),
  'workbench.daily.read':async({kind}:{kind:string})=>({at:Date.now(),busy:false,error:'',rows:[0,1,2,3,4,6].map(i=>({session:kind==='nightly'?undefined:{agentId:kind+'-'+i,serverId:i?'unavailable':'remote-a',source:kind==='review'?'owner':'matched'},day:new Date(Date.now()+28800000-i*86400000).toISOString().slice(0,10),state:kind==='nightly'?i===3?'attention':'ok':i===0||i===4?'attention':i===6?'pending':'ok',detail:kind==='review'?'审查完成 · 修复完成 · 验收'+(i===0||i===4?'部分完成':'完成'):kind==='patrol'?i===0||i===4?'9/10 项通过 · 评审完成 · 虚拟学员停止尝试':'10/10 项通过 · 评审完成':i===3?'05:48 · 定时 · 接口失败 · 页面通过':'05:48 · 定时 · 接口通过 · 页面通过',...(kind==='nightly'?{url:'https://github.com/botlearn-ai/botlearn-course/actions/runs/'+(1000-i)}:{})}))}),
  'inbox.read':async()=>({items:external,more:false,generation:0,github:synced,lark:synced}),
  'inbox.finish':async input=>{external=external.filter(x=>x.id!==input.id);return {done:true}},

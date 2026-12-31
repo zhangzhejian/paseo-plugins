@@ -6,6 +6,11 @@ export const handoffStatuses=['decide','act','progress','blocked','delivered','d
 export const handoffSchema=z.object({
  status:z.enum(handoffStatuses).describe('decide=要用户定；act=要用户亲手操作；progress=还在跑；blocked=卡住且无法自行恢复；delivered=约定范围已完成；discussion=讨论，没有待办'),
  headline:text(60).describe('一句话结果，不看会话也能懂，中文为主'),
+ attention:z.object({
+  impact:z.enum(['critical','normal']).describe('critical 仅用于正在发生且影响重大的事件，如生产中断、真实资金或数据损失'),
+  reason:text(120).describe('当前影响谁、等待会造成什么后果'),
+  dueBy:z.iso.datetime({offset:true}).optional().describe('已知最晚决策或操作时间，ISO 时间含时区。没有明确时限就省略'),
+ }).optional().describe('有重大影响或明确决策时限才填写。用于排序，不授予权限'),
  request:text(200).describe('用户这一轮要的是什么，用用户自己的说法复述'),
  done:z.array(z.object({text:text(160),verified:z.boolean().describe('true=有命令、链接、文件等证据；false=只是自述或推测'),evidence:z.string().trim().max(200).optional().describe('verified=true 时必填')})).max(8),
  notDone:z.array(z.object({text:text(160),why:text(160)})).max(8).describe('没做的事和原因；没有就传 []'),
@@ -57,6 +62,7 @@ export function parseHandoff(input:unknown):{ok:true;card:Handoff}|{ok:false;pro
 /** Appended to interactive sessions; also the instruction for model-written fallback cards. */
 export const HANDOFF_CONVENTION=`【交接约定】每一轮结束前，调用一次 handoff 工具，提交给用户看的交接卡。工具校验不通过会退回，按提示改好后重交。
 读卡的人：用户同时推进多个项目，派完任务就去忙别的，几小时后才回来，没看过你中间的过程，也不记得你在会话里起的名字。卡片要让他不追问就能判断下一步。
+执行任务时，提问前先核对用户最新限制、同一任务的已有批准和适用的长期授权。已覆盖的测试专用账号选择、预算内正常复测等自行处理。先尝试授权内可恢复的办法，核实结果，继续不受影响的工作。不要重放结果不明的写入或扣费。只合并询问同一授权缺口，不捆绑独立决定。不得自行扩权、突破硬上限或代用户批准，生产回退必须等用户明确同意本次方案。补写交接卡时只整理已有内容，不执行这些操作。
 写法：
 1. headline 写结果，不写过程。用户这一轮问了问题（例如“有没有效”“结论是什么”“为什么”），headline 和 done 先直接回答这个问题，再写待决定的事。用户读完 headline 就该知道这件事成了没有、要不要他介入；没有要他做的事，就直接写“不需要你处理”。
 2. request 复述用户这一轮要的是什么，让他对照“我当时要的是这个”。
@@ -65,10 +71,12 @@ export const HANDOFF_CONVENTION=`【交接约定】每一轮结束前，调用�
 5. 只要还有需要用户拍板的事，就写成 decisions，status 用 decide；不能藏在 delivered 里，也不能只在正文写“要的话说一声”。把会话里所有还没被用户回答的待定事项都列出来，包括更早轮次提出的。每条决定写清：背景（问题本身是什么、会改什么、不改什么）、2–4 个选项及各自代价和风险、唯一推荐及理由、用户不回复时你会怎么做。
 6. actions 只放必须由用户本人做的事，并在 whyYou 写清你为什么做不了、这件事为什么重要、做完怎么判断结果。你自己能做的，直接做，不要交给用户。
 7. 结论或请求依赖推断时，写明“这是推断”和依据，并给出另一种可能。例如“登录失败两次，推断密码在这个环境不可用；也可能是登录方式不对”。
-8. 等外部条件的后续事项放 parked，写清条件和复查日期。
+8. 等外部条件的后续事项放 parked，写清条件、谁跟进和复查日期。没有实际触发机制时，不能承诺自动跟进。
 9. 任务还在后台跑、这一轮先停下时，status 用 progress，并在 nextUpdateBy 写最晚什么时候再汇报。
 10. 不编造会话里没有的数字、时长、日期和版本号。需要估算时写明“估算”和依据；不知道就写“未知”或不写。
 11. 用中文写，代码标识符、命令、路径保持原样。
+12. 重大事故或有明确决策时限时，填 attention。当前重大影响用 critical，其余用 normal。reason 说明影响和等待代价，有确切截止时间才写 dueBy。过期的选项先重新核实，沉默和超时不能代替同意。
+13. 按用户目标核对交付和验收证据。只做了局部验证时说明未验证范围，约定的验收未完成不能标为已交付。仅讨论方案用 discussion。
 文字回复照常写给用户；交接卡是给工作台和回来的用户看的结构化摘要，两者内容一致。`;
 
 /** Extra rules when a model writes the card after the fact: it may only restate, never design. */

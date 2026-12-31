@@ -52,6 +52,7 @@ test('stop hook blocks once, passes with a card, ignores other sessions',async()
 });
 
 import {applyHandoffs,buildQueue,isFresh,kindOf,kinds,queueGroup,stateLabel} from '../shared/handoff-view';
+import {priorityOf} from '../shared/priority';
 import type {Task} from '../shared/model';
 import type {HandoffEntry} from '../shared/handoff';
 const baseTask=(over:Partial<Task>={}):Task=>({id:'a1',title:'任务',workspace:'/w',provider:'claude',status:'idle',updatedAt:'2026-12-08T10:00:00.000Z',revision:'r',version:0,bucket:'unknown',reason:'未识别明确收尾状态',summary:'旧摘要',reply:'',source:'',warning:'',annotation:{} as Task['annotation'],...over});
@@ -67,6 +68,10 @@ test('fresh cards decide the bucket; stale or running ones do not',()=>{
  assert.equal(old.bucket,'unknown');assert.equal(old.handoffFresh,false);assert.ok(old.handoff);
  const [host]=applyHandoffs([baseTask({bucket:'decision',reason:'Paseo 正在等待权限处理，请在原会话决定'})],{[key]:entry('delivered')});
  assert.equal(host.bucket,'decision');
+ assert.equal(host.handoffFresh,false);
+ const [partial]=applyHandoffs([baseTask()],{[key]:entry('delivered',undefined,{notDone:[{text:'目标未验收',why:'待环境恢复'}]})});
+ assert.equal(kindOf(partial),'other');
+ assert.equal(stateLabel(partial),'未完成');
 });
 test('queue groups by what the user must do, longest wait first',()=>{
  const now=Date.parse('2026-12-10T00:00:00.000Z');
@@ -75,13 +80,46 @@ test('queue groups by what the user must do, longest wait first',()=>{
  const notDue=applyHandoffs([baseTask()],{[key]:entry('progress',undefined,{nextUpdateBy:'2026-12-11T12:00:00.000Z'})})[0];
  assert.equal(queueGroup(notDue,now),null);
  const discussion=applyHandoffs([baseTask()],{[key]:entry('discussion')})[0];
- assert.equal(queueGroup(discussion,now),'release');
+ assert.equal(queueGroup(discussion,now),null);
+ assert.equal(kindOf(discussion,now),'other');
  assert.equal(queueGroup(discussion,Date.parse('2026-12-08T11:00:00.000Z')),null);
+ const [legacy]=applyHandoffs([baseTask()],{[key]:entry('discussion',undefined,{actions:[{step:'在手机确认',whyYou:'设备只在本人手中'}]})});
+ assert.equal(queueGroup(legacy,now),'act');
+ assert.equal(stateLabel(legacy),'待你操作');
  assert.equal(queueGroup(baseTask({bucket:'review'}),now),'release');
  assert.equal(queueGroup(baseTask({bucket:'decision',stale:true}),now),null);
  const groups=buildQueue([baseTask({id:'new',bucket:'decision',updatedAt:'2026-12-09T00:00:00.000Z'}),baseTask({id:'old',bucket:'decision',updatedAt:'2026-12-01T00:00:00.000Z'}),baseTask({id:'run',bucket:'running'})],now);
  assert.deepEqual(groups.find(g=>g.group==='decide')!.tasks.map(t=>t.id),['old','new']);
  assert.equal(groups.reduce((n,g)=>n+g.tasks.length,0),2);
+});
+test('四条旧复测问题不会把生产中断挤出首页，普通操作和常规决定都保留',()=>{
+ const now=Date.parse('2026-12-10T00:00:00.000Z');
+ const old=['复测导出功能用哪个测试账号？','能否在原预算内继续复测？','手机端复测用哪个测试账号？','可否重跑一次已授权的回归测试？']
+  .map((summary,i)=>baseTask({summary,id:'old-'+i,bucket:'decision'}));
+ const regular=baseTask({id:'regular',bucket:'decision',summary:'生产验收是否允许给测试账号提额？'});
+ const incident=baseTask({id:'incident',bucket:'action',updatedAt:new Date(now).toISOString(),summary:'生产支付中断，是否批准回退？'});
+ const groups=buildQueue([...old,regular,incident],now);
+ assert.deepEqual(groups.flatMap(g=>g.tasks.map(t=>t.id)),['incident','regular','old-0','old-1','old-2','old-3']);
+ assert.equal(new Set(groups.map(g=>g.key)).size,groups.length);
+ assert.equal(priorityOf({...incident,summary:'生产支付中断已恢复，待复盘'},now),'normal');
+ assert.equal(priorityOf({...old[0],reason:'Paseo 正在等待权限处理'},now),'normal');
+});
+test('影响和时限字段可选，按时区比较明确期限，过期卡片不提高优先级',()=>{
+ const now=Date.parse('2026-12-10T00:00:00.000Z');
+ const reason='到期后错过本次窗口',dueBy='2026-12-10T09:00:00+08:00';
+ assert.equal(parseHandoff({...base,attention:{impact:'normal',reason,dueBy}}).ok,true);
+ assert.equal(parseHandoff({...base,attention:{impact:'normal',reason,dueBy:'2026-12-10T09:00:00'}}).ok,false);
+ const act=(id:string,dueBy:string)=>({...baseTask(),id,bucket:'action' as const,handoffFresh:true,handoff:entry('act',undefined,{attention:{impact:'normal',reason,dueBy}})});
+ const soon=act('soon',dueBy),past=act('past','2026-12-09T23:59:59Z');
+ const critical={...soon,id:'critical',handoff:entry('act',undefined,{attention:{impact:'critical',reason:'全体用户无法下单'}})};
+ const overdue={...soon,id:'missed',bucket:'running' as const,handoff:entry('progress',undefined,{nextUpdateBy:new Date(now).toISOString()})};
+ assert.equal(priorityOf(soon,now-1),'normal');
+ assert.equal(priorityOf(soon,now),'urgent');
+ assert.equal(priorityOf(critical,now),'critical');
+ assert.equal(priorityOf({...critical,handoffFresh:false},now),'normal');
+ assert.equal(priorityOf({...critical,reason:'Paseo 正在等待权限处理'},now),'normal');
+ assert.deepEqual(buildQueue([baseTask({bucket:'decision'}),soon,overdue,critical,past],now).flatMap(g=>g.tasks.map(t=>t.id)),['critical','past','soon','missed','a1']);
+ assert.equal(queueGroup({...overdue,bucket:'decision',reason:'Paseo 正在等待权限处理'},now),'decide');
 });
 test('每个会话只归一类，五类相加就是全部；离线会话不算在等你',()=>{
  const now=Date.parse('2026-12-10T00:00:00.000Z');
@@ -109,4 +147,65 @@ test('收尾归档 archives only when the card leaves nothing for the user',()=>
  assert.equal(canArchiveAfter(entry('decide').card),false);
  assert.equal(canArchiveAfter(entry('blocked').card),false);
  assert.equal(canArchiveAfter(entry('delivered',undefined,{actions:[{step:'登录',whyYou:'需要本人账号'}]}).card),false);
+});
+
+import {reviewRoutine} from '../shared/priority';
+import {projectSignal,projectSignalLabel} from '../shared/project-signal';
+test('日常测试先自查，不把有时限、超额或授权范围不明的请示当作已批准',()=>{
+ const question='导出复测用哪个测试账号？';
+ const card=entry('decide',undefined,{decisions:[{...decision,question}]}).card;
+ assert.equal(reviewRoutine(card),true);
+ for(const context of ['已核对登记账号，均失效','需要提额','生产回退','现有授权未覆盖','需要真人账号']){
+  assert.equal(reviewRoutine({...card,decisions:[{...decision,question,context}]}),false);
+ }
+ assert.equal(reviewRoutine({...card,attention:{impact:'normal',reason:'截止前需要确认'}}),false);
+ assert.equal(reviewRoutine({...card,decisions:[...card.decisions,decision]}),false);
+});
+test('项目按当前需关注的问题排序，旧数据不代表推进中',()=>{
+ const now=Date.now();
+ const label=(task:Task)=>projectSignalLabel(projectSignal(task,kindOf(task,now),now))[0];
+ assert.equal(label(baseTask({bucket:'decision',summary:'生产支付中断'})),'优先处理');
+ assert.equal(label(baseTask({bucket:'blocked'})),'有阻塞');
+ assert.equal(label(baseTask({bucket:'running',stale:true})),'待同步');
+ assert.equal(label(baseTask({bucket:'running'})),'推进中');
+ assert.equal(label(baseTask({bucket:'review',handoffFresh:true,handoff:entry('delivered',undefined,{parked:[{item:'复查',condition:'上线后'}]})})),'有待跟进');
+});
+
+import {recheckTime} from '../shared/priority';
+test('跨日的相对时间和逾期决定应重新核对，不给过期推荐快捷草稿',()=>{
+ const now=Date.now(),at=new Date(now).toISOString(),old=new Date(now-48*3600000).toISOString();
+ const card=entry('decide',at,{decisions:[{...decision,question:'今晚更新吗？'}]}).card;
+ assert.equal(recheckTime(card,at,now),false);
+ assert.equal(recheckTime(card,old,now),true);
+ assert.equal(recheckTime({...card,decisions:[decision]},old,now),false);
+ assert.equal(recheckTime({...card,attention:{impact:'normal',reason:'截止时间已过',dueBy:old}},at,now),true);
+});
+
+import {registerHandoff} from '../server/handoff';
+import {rm} from 'node:fs/promises';
+test('交接工具同一轮只退回核对一次，保留确需本人决定的问题，历史同题只作提示',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'workbench-review-'));
+ const hooks=new Map<string,(event:unknown,ctx?:unknown)=>Promise<unknown>>();
+ const noop=()=>{};
+ const service=registerHandoff({
+  registerSettings:()=>({read:async()=>({status:'empty'}),subscribe:()=>noop}),
+  addHook:(name:string,handler:(event:unknown,ctx?:unknown)=>Promise<unknown>)=>{hooks.set(name,handler);return noop;},
+ } as unknown as Parameters<typeof registerHandoff>[0],dir,noop);
+ t.after(async()=>{service.close();await rm(dir,{recursive:true,force:true});});
+ const agent={id:'a1',provider:'codex'};
+ const open=await hooks.get('agent.open.before')!({request:{agentId:agent.id,purpose:'interactive',labels:{},tools:[]}}) as {
+  tools:{execute:(card:unknown,ctx:{agent:typeof agent})=>Promise<{text:string;isError?:boolean}>}[]
+ };
+ const submit=(question:string)=>open.tools[0].execute({...base,status:'decide',decisions:[{...decision,question}]},{agent});
+ const ask='本地复测用哪个测试账号？';
+ await hooks.get('agent.turn.before')!({agent});
+ assert.equal((await submit(ask)).isError,true);
+ assert.equal((await submit(ask)).isError,undefined);
+ await hooks.get('agent.turn.after')!({agent,turnId:'1',outcome:{kind:'completed'}},{});
+ const saved=(await service.store.read(['a1'])).a1[0].card;
+ assert.equal(saved.decisions[0].question,ask);
+ await hooks.get('agent.turn.before')!({agent});
+ assert.match((await submit(ask)).text,/曾问过相同问题/);
+ await hooks.get('agent.turn.before')!({agent});
+ assert.equal((await submit('是否同意本次生产回退？')).isError,undefined);
 });

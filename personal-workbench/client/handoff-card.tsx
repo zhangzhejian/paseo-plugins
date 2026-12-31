@@ -3,6 +3,7 @@ import {Pressable,Text,View} from 'react-native';
 import type {HandoffEntry} from '../shared/handoff';
 import {statusLabels} from '../shared/handoff-view';
 import type {Bucket} from '../shared/model';
+import {recheckTime} from '../shared/priority';
 import {when} from '../shared/time';
 import {Glyph,Icon} from './icons';
 import {mono,tone,type,type Palette} from './theme';
@@ -27,6 +28,11 @@ export function HandoffCardView({entry,p,fresh=true,bare=false,picks={},onPick}:
    </View>}
    <Text selectable accessibilityRole="header" style={{color:p.ink,...type.title}}>{c.headline}</Text>
    <Text selectable style={sub}>你当时要：{c.request}</Text>
+   {fresh&&c.attention&&<View style={{gap:3,padding:10,borderRadius:6,backgroundColor:tone(c.attention.impact==='critical'?'blocked':'decision',p).wash}}>
+    <Text selectable style={{...type.row,color:p.ink}}>{c.attention.reason}</Text>
+    {!!c.attention.dueBy&&<Text selectable style={{...type.meta,color:p.sub}}>决策时限 {when(c.attention.dueBy)}{Date.parse(c.attention.dueBy)<=Date.now()?' · 已到期':''}</Text>}
+   </View>}
+   {fresh&&recheckTime(c,entry.at,Date.now())&&<Text style={{...type.body,color:tone('decision',p).text}}>以下是 {when(entry.at)} 的方案。请先回复核对当前时间和条件，再决定。</Text>}
    {entry.source==='fork'&&<Text style={sub}>Agent 没有交卡，这张由分叉会话补写。</Text>}
   </View>
 

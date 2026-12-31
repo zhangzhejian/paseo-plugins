@@ -13,13 +13,14 @@ try{
  await page.setViewportSize({width:1440,height:1000});await page.goto(`${base}/?cards&queue`);await page.evaluate(()=>localStorage.clear());await page.reload();
  await expect(tab('在等你 4')).toHaveAttribute('aria-selected','true');await expect(rows()).toHaveCount(4);
  for(const group of ['待你决定 2','待你操作 1','未完成 1'])await expect(page.getByText(group,{exact:true})).toBeVisible();
- await expect(rows().first()).toContainText('怎么上线这个修复？ → 推荐 A：今晚随常规发布一起上线');
+ await expect(rows().first()).toContainText('怎么上线这个修复？ · 时间需重新核对');
  await page.screenshot({path:`${output}/queue.png`,fullPage:true});
  // 宽屏直接打开第一条；有交接卡时显示卡，状态只写一次。
  await expect(button(decision)).toHaveAttribute('aria-pressed','true');
  const card=page.getByTestId('handoff-card');await expect(card).toBeVisible();
  await expect(detail.getByText('待你决定',{exact:true})).toHaveCount(1);await expect(card.getByText('今晚随常规发布一起上线',{exact:true})).toBeVisible();await expect(card.getByText('推荐',{exact:true})).toHaveCount(1);await expect(card.getByText('不回复时',{exact:true})).toBeVisible();await expect(card.getByText('按 A 处理，今晚随常规发布上线',{exact:true})).toBeVisible();
  await expect(card.getByText('有证据 1 · 自述 1',{exact:true})).toBeVisible();
+ await expect(card).toContainText('请先回复核对当前时间和条件');await expect(button('选择推荐方案')).toHaveCount(0);
  await button('展开挂起事项 1 项、术语 1 个').click();await expect(card.getByText(/条件：发布完成 · 复查：2026-12-10/)).toBeVisible();
  await page.screenshot({path:`${output}/card-detail.png`,fullPage:true});
  // 「已交付」整批收尾归档：先说明会发生什么，再点一次才发出；归档后移出清单。
@@ -51,6 +52,6 @@ try{
  await expect(rows().first()).toContainText('已发收尾消息，收尾完成后自动归档');await expect(page.getByTestId('release-bar')).toHaveCount(0);
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workbench:demo-update',{detail:{id:'demo-2',patch:{revision:'wrapped',bucket:'action',summary:'旧分支还没删',card:['推荐先确认旧分支没有别人在用']}}})));
  await tab('在等你 4').click();const back=button('查看：旧分支还没删');await expect(back).toContainText('推荐先确认旧分支没有别人在用');await expect(back).not.toContainText('已发收尾消息');
- const checks=['在等你的分组与计数','清单行显示推荐项','宽屏直接打开第一条','详情显示交接卡，状态只写一次','证据与自述区分','挂起事项和术语展开','整批收尾归档先说明、可取消、确认后移出清单','收尾后又有事要处理时显示那件事','分页切换','无卡时显示结论、原文和来源','详情自动更新','390px 清单与卡片','深色','320/768/1100px 布局','搜索空态'];
+ const checks=['在等你的分组与计数','跨日相对时间提示核对','宽屏直接打开第一条','详情显示交接卡，状态只写一次','证据与自述区分','挂起事项和术语展开','整批收尾归档先说明、可取消、确认后移出清单','收尾后又有事要处理时显示那件事','分页切换','无卡时显示结论、原文和来源','详情自动更新','390px 清单与卡片','深色','320/768/1100px 布局','搜索空态'];
  await writeFile(`${output}/ui-check.json`,JSON.stringify({checkedAt:new Date().toISOString(),passed:true,checks,pageErrors:errors},null,2));console.log(`UI checks passed: ${checks.length} checks`);
 }finally{await page.close();await browser.close();}
