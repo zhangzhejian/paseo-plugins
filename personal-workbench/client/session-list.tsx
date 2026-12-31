@@ -36,7 +36,7 @@ export function ReleaseBar({tasks,p,onRelease}:{tasks:Task[];p:Palette;onRelease
  return <View testID="release-bar" style={{gap:6,paddingLeft:16,paddingRight:14,paddingVertical:6,backgroundColor:p.panel,borderBottomWidth:1,borderBottomColor:p.line}}>
   {!!error&&<Text accessibilityRole="alert" style={{...type.meta,color:tone('blocked',p).text}}>{error}</Text>}
   <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8}}>
-   <Text style={{...type.meta,color:p.muted,flexGrow:1,flexShrink:1,flexBasis:200}}>{busy?'正在发送收尾消息…':chosen.length?'先给会话发一条收尾消息，让它停掉自己启动的进程、清理临时文件。收尾完成且没有要你处理的事，会话自动归档；否则它会回到「在等你」。':'看过结果就可以放下。'}</Text>
+   <Text style={{...type.meta,color:p.muted,flexGrow:1,flexShrink:1,flexBasis:200}}>{busy?'正在发送收尾消息…':chosen.length?'先给会话发一条收尾消息，让它核对你要的事做完没有，再清理。都做完了就自动归档；没做完的会回到「在等你」问你，你回了选项，它做完再归档。':'看过结果就可以放下。'}</Text>
    {!!chosen.length&&!busy&&<Button label="取消" onPress={()=>setPicked(null)} p={p} kind="ghost" small/>}
    {!!tasks.length&&<Button label={chosen.length?`确认收尾归档 ${chosen.length} 个`:`收尾归档 ${tasks.length} 个`} icon={chosen.length?undefined:'archive'} onPress={()=>chosen.length?void send():setPicked(tasks.map(taskKey))} p={p} kind={chosen.length?'primary':'outline'} small disabled={busy}/>}
   </View>

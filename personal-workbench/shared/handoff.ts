@@ -79,11 +79,21 @@ export const FALLBACK_RULES=`【补写规则】你不是做这件事的 Agent，
 - 结论类任务（调研、走查、排查），把会话里已经写出的主要发现逐条放进 done。`;
 
 export const WRAPUP_MARK='（个人工作台 · 收尾归档）';
-/** Sent to a session when the user chooses 收尾归档. The session is archived only if the resulting card leaves nothing for the user. */
-export const WRAPUP_PROMPT=`${WRAPUP_MARK}用户要结束这个会话并归档。请只做收尾，不要开始新工作：
-1. 停掉你在本会话里启动、仍在运行的后台进程、开发服务器、终端和定时任务；释放浏览器租约等占用的资源。
-2. 删除本任务自己创建、已经没有用途的临时文件、临时目录和临时分支。有未提交或未合并成果的 worktree、分支或文件先保留，不要删。
-3. 不要删除用户数据或别人的内容，不要推送、发布或对外发送任何东西。
-4. 完成后提交交接卡：done 写清回收了什么；保留下来的东西写进 notDone 或 parked，并说明原因。全部收尾完成、没有要用户处理的事，status 用 delivered；需要用户决定或操作时用 decide 或 act，会话会留在队列里，不会归档。`;
-/** A wrap-up may archive the session only when the card asks nothing of the user. */
-export const canArchiveAfter=(card:Handoff)=>['delivered','discussion'].includes(card.status)&&!card.decisions.length&&!card.actions.length;
+/**
+ * Sent to a session when the user chooses 收尾归档. It settles what the user asked for before cleaning up;
+ * the session is archived only if the resulting card leaves nothing undone and nothing for the user.
+ */
+export const WRAPUP_PROMPT=`${WRAPUP_MARK}用户想结束这个会话。先对账，再清理，都没问题才归档。回复和交接卡都用中文。
+1. 对账：重读用户在本会话提过的每个要求，逐条判断做成没有。只算用户自己提的要求；你提过、用户没接的可选建议，一律按“不做”处理，不再问。
+2. 没做成的按下面处理，不能只写一句“已保留”：
+   - 不需要用户同意、现在就能做完的，做完。
+   - 需要用户点头的（用户说过“等我看过再说”的，改好了还没提交、推送或合并的，要上生产或改线上内容的，发现了问题但没人改的），合成最多 2 个决定，用 decide 交卡；能由你接着做的，推荐项写“我现在做完再归档”。
+   - 等外部条件的，写进 parked：单号、条件、到时候由谁或什么来触发。会随下次发布自动生效的不用问；没有东西会触发的，算需要用户点头。
+   - 约好的复查还没到时间的，保留定时任务，用 progress 交卡，写明几点复查。到时候没问题会自动归档，有问题再找用户。
+   - 已经被别的工作取代的，说明被什么取代；用户说过不做的，照他的意思。这两种都写进 done，不用再问。
+3. 清理：停掉本会话启动的临时进程和开发服务器，释放浏览器租约，删掉自己建的、没用了的临时文件和已合并的分支。已经交付、正在使用的服务不要停。
+4. 不删用户数据、别人的内容和调研资料；用户没点头，不推送、不发布、不对外发送。
+5. 交卡：headline 先写最初要的事做成没有，再写能不能归档，不写清理过程。done 只写做完的、被取代的和用户说过不做的，留下的文件一句话带过；还没合并、没推送、没上生产的不能写进 done，回到第 2 步处理。notDone 只写用户要的、但没做成的事。notDone 为空、也没有要用户定的事，才用 delivered，工作台随后自动归档。
+用户回复决定以后，把选中的做完，再按第 5 条交一次卡。`;
+/** A wrap-up may archive the session only when the card asks nothing of the user and leaves nothing undone. */
+export const canArchiveAfter=(card:Handoff)=>['delivered','discussion'].includes(card.status)&&!card.decisions.length&&!card.actions.length&&!card.notDone.length;

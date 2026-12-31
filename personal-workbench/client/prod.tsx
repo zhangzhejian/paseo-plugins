@@ -10,6 +10,7 @@ import {
   included,
   liveSchema,
   origin,
+  prepareNotice,
   prepareText,
   prodRead,
   project,
@@ -1204,7 +1205,7 @@ export function ProdView({
         </Text>
         <Notice kind="decision" p={p}>
           {releaseJob
-            ? '派发会使用该 Agent 的额度，准备发布可能运行 Test 和模型练习。这里不批准生产操作。'
+            ? prepareNotice
             : job.readOnly
               ? '使用 Agent 额度，只读核查飞书事项。'
               : scopeNotice}

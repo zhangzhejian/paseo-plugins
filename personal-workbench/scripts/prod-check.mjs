@@ -59,12 +59,15 @@ try {
       window.addEventListener('workbench:navigation', (e) => window.__opened.push(e.detail));
     });
     await click('派发执行验收 #142');
-    await see('仅允许对专用验收数据做必要写入');
+    await see('你批准它（只对这一次有效）');
+    await see('合计不超过 5 美元');
+    await see('仍然禁止：碰真实学员、付款');
     await see('生产验收 #142');
     await click('取消');
     // 默认在项目里新建工作区和会话；点确认之前不新建。
     await click('准备下一次发布');
-    await see('停在决定单');
+    await see('做到决定单为止');
+    await see('不批准生产操作');
     await see('本机 · botlearn-course · 从最新 main 新建工作区');
     await expect(page.getByRole('button', { name: '开发服务器', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '测试服务器', exact: true })).toHaveCount(0);

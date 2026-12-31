@@ -19,11 +19,22 @@ export function replyChoices(task:Task):{choices:ReplyChoice[];hint:string}{
  return {choices:marked,hint:'选择只生成草稿；确认发送后，Agent 才会收到指令。'};
 }
 export function choiceDraft(choice:ReplyChoice){return `我选择以下方案，请按此范围执行：\n${choice.text}\n\n其他未明确选择的事项保持待确认。`;}
+const pickLine=(card:Pick<Handoff,'decisions'>,i:number,label:string)=>{
+ const d=card.decisions[i],option=d.options.find(o=>o.label===label),several=card.decisions.length>1;
+ return option&&`${several?`${i+1}. `:''}${d.question}\n${several?'   ':''}选 ${option.label}：${option.action}`;
+};
 /** Draft for the options picked on a handoff card. Decisions without a pick are left open, never assumed. */
 export function pickedDraft(card:Pick<Handoff,'decisions'>,picks:Record<number,string>){
- const several=card.decisions.length>1;
- const lines=card.decisions.flatMap((d,i)=>{const option=d.options.find(o=>o.label===picks[i]);return option?[`${several?`${i+1}. `:''}${d.question}\n${several?'   ':''}选 ${option.label}：${option.action}`]:[];});
+ const lines=card.decisions.flatMap((_,i)=>pickLine(card,i,picks[i])||[]);
  return lines.length?`我的决定：\n${lines.join('\n')}\n\n其他未明确选择的事项保持待确认。`:'';
+}
+/** The reply only picks options: `A`, `1. A 2. B`, or the draft above sent unchanged. Any extra word is a new request. */
+export function onlyPicks(text:string,card?:Pick<Handoff,'decisions'>){
+ const reply=text.trim();
+ if(/^(?:\d+\s*[.、:：)）]?\s*)?[A-D](?:(?:[\s,，;；、.。]+|(?=\d))(?:\d+\s*[.、:：)）]?\s*)?[A-D])*[\s.。]*$/i.test(reply))return true;
+ if(!card||!reply)return false;
+ const picks=Object.fromEntries(card.decisions.flatMap((d,i)=>{const o=d.options.find(o=>reply.includes(pickLine(card,i,o.label)!));return o?[[i,o.label]]:[];}));
+ return reply===pickedDraft(card,picks);
 }
 /** Swap the previously generated draft for the new one and keep everything the user typed around it. */
 export function mergeDraft(text:string,previous:string,next:string){
