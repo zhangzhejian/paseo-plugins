@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {ScrollView,Text,View} from 'react-native';
 import {stateLabel} from '../shared/handoff-view';
 import {artifactLinks,type Task} from '../shared/model';
+import {recheckTime} from '../shared/priority';
 import {pickedDraft} from '../shared/reply-choice';
 import {age} from '../shared/time';
 import {DecisionBrief} from './decision-context';
@@ -28,7 +29,7 @@ type Props={task:Task;latest:Task|undefined;p:Palette;wide:boolean;
 export function Detail({task:current,latest,p,wide,host,onClose,openAgent,openLink,preview,replyApi,onPrevious,onNext,position,onRelease}:Props){
  const [original,setOriginal]=useState(false),[infoOpen,setInfoOpen]=useState(false),[previousOpen,setPreviousOpen]=useState(false),[releasing,setReleasing]=useState<''|'confirm'|'busy'>(''),[message,setMessage]=useState(''),[picks,setPicks]=useState<Record<number,string>>({});
  const bucket=latest?.bucket??current.bucket,entry=latest?.handoff??current.handoff,fresh=!!entry&&!!(latest?.handoffFresh??current.handoffFresh),stale=!!latest?.stale,busy=['running','initializing'].includes(current.status);
- const links=artifactLinks(current.reply),c=tone(bucket,p),pad=wide?28:16,answerable=fresh&&!!replyApi&&!stale&&!!entry.card.decisions.length&&bucket==='decision',title=plain(headline(current));
+ const links=artifactLinks(current.reply),c=tone(bucket,p),pad=wide?28:16,answerable=fresh&&!!replyApi&&!stale&&!!entry.card.decisions.length&&bucket==='decision'&&!recheckTime(entry.card,entry.at,Date.now())&&!/^(Paseo|宿主)/.test(current.reason),title=plain(headline(current));
  async function release(){if(!onRelease)return;if(releasing!=='confirm'){setReleasing('confirm');return;}setReleasing('busy');setMessage('');try{await onRelease(current);setMessage('已发出收尾消息。你要的事都做完了，会话会自动归档；没做完的会回到「在等你」问你，你回了选项，它做完再归档。');}catch(e){setMessage(`收尾归档没有发出：${e instanceof Error?e.message:String(e)}`);}finally{setReleasing('');}}
  const quiet={color:p.muted,...type.body};
  return <View testID="task-detail" style={{flex:1,minWidth:0,backgroundColor:p.bg}}>

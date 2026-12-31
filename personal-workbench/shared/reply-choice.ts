@@ -1,9 +1,11 @@
+import {recheckTime} from './priority';
 import {footer,type Task} from './model';
 import {plainLines} from './decision-context';
 import type {Handoff} from './handoff';
 export type ReplyChoice={text:string;recommended:boolean};
 export function replyChoices(task:Task):{choices:ReplyChoice[];hint:string}{
  const fallback=(hint:string)=>({choices:[],hint});
+ if(task.handoffFresh&&task.handoff&&recheckTime(task.handoff.card,task.handoff.at,Date.now()))return fallback('请先核对方案的时间和条件。');
  if(task.stale||task.bucket!=='decision'||!task.source||task.warning||/权限/.test(task.reason))return fallback('请查看当前情况后填写回复。');
  const f=footer(task.reply);if(f?.tag!=='需要你决定')return fallback('未找到明确的当前决定，请填写回复。');
  const lines=plainLines(task.reply).map(l=>l.text);

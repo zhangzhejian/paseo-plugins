@@ -69,6 +69,14 @@ export const liveSchema = z.object({
 });
 export type Live = z.infer<typeof liveSchema>;
 export const filesSchema = z.object({ records: record.array(), warning: s, at: n });
+// 与发布详情共用仓库、标签和上限。首页只传数量，读取失败时 count 为空。
+export const acceptanceLimit = 1000;
+export const acceptanceCount = defineRpc({
+  name: 'workbench.prod.acceptance-count',
+  input: z.object({}).strict(),
+  output: z.object({ at: n, count: n.int().min(0).max(acceptanceLimit).nullable(), busy: z.boolean() }),
+});
+export type AcceptanceCount = z.infer<typeof acceptanceCount.output>;
 export const prodRead = defineRpc({
   name: 'workbench.prod.read',
   input: z.object({ kind: z.enum(['live', 'files']), offset: n.int().nonnegative(), force: z.boolean() }),

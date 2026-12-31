@@ -73,13 +73,13 @@ function BoardContent(props:BoardProps){
   const scoped=useMemo(()=>dashboard?tasks:scopeTasks(tasks,scope),[board,scope,dashboard]);
   const groupsOf=(key:Tab):SessionGroup[]=>{
     if(key==='home')return [];
-    if(key==='needs')return buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'||!g.tasks.length?[]:[{key:g.group,title:g.label,...faces[g.group],tasks:g.tasks}]);
+    if(key==='needs')return buildQueue(scoped,now,checking).flatMap(g=>g.group==='release'||!g.tasks.length?[]:[{key:g.key,title:g.label,...faces[g.group],tasks:g.tasks}]);
     const list=sortTasks(key==='all'?scoped:scoped.filter(t=>kind(t)===key),scope.sort,checking);
     if(key==='auto')return [...new Set(list.map(t=>t.auto!))].map(name=>({key:name,title:name,tasks:list.filter(t=>t.auto===name)}));
     if(scope.sort!=='project')return list.length?[{key,tasks:list}]:[];
     return [...new Set(list.map(projectOf))].map(project=>({key:project,title:baseName(project),tasks:list.filter(t=>projectOf(t)===project)}));
   };
-  const groups=useMemo(()=>groupsOf(tab),[tab,scoped]);
+  const groups=useMemo(()=>groupsOf(tab),[tab,scoped,now]);
   // 「上一条 / 下一条」和 J / K 跟随屏幕上看到的顺序。
   const order=groups.flatMap(g=>g.tasks);
   // The latest open request wins; an automatic pick is dropped if the window has narrowed meanwhile.
@@ -183,7 +183,7 @@ function BoardContent(props:BoardProps){
     sources={hosts.map(h=>({key:h.id,label:h.label,level:hostLevel(h),word:hostWords[h.status],note:[
       h.status==='online'?'':h.error,
       h.status==='offline'||h.status==='error'?`${h.updatedAt?`最后同步 ${new Date(h.updatedAt).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit'})}，列表里是旧数据。`:''}它的会话不计入「在等你」。`:'',
-      h.status==='online'&&props.missingCards?.includes(h.id)?'没装新版插件，只能按回复末尾的状态行判断。':'',
+      h.status==='online'&&props.missingCards?.includes(h.id)?'交接卡未读到，暂按会话状态和回复判断。':'',
     ].filter(Boolean).join(' ')||undefined}))}
     notes={[board?.warning,multiHost&&hosts.some(h=>h.id===props.localHost)&&`没写设备名的会话都在 ${hosts.find(h=>h.id===props.localHost)!.label} 上。`,tasks.some(t=>t.workspaceMetadataMissing)&&'部分工作区信息没有读到，项目和标签筛选可能不完整。',`每台设备读取最近 60 个人工会话，每个自动任务最近 3 次运行；更早的会话只要交接卡写着在等你，也会读出来${board?.truncated?'。其余会话没有加载':''}。`,dashboard&&'Token 合计 = 新输入 + 缓存写入 + 缓存读取 + 输出，推理算在输出里。流速按已结束的调用计算，不是网络逐字流量。来自各设备的本地 Agent 日志，不含提示词和回复。','交接卡由 Agent 自己写：实心勾附了证据，虚线圈只是自述，需要你核查。']}/>;
   const detailPane=selected?<Detail preview={props.preview} replyApi={props.replyApi} wide={wide} host={multiHost} onPrevious={previousTask?()=>step(previousTask):undefined} onNext={nextTask?()=>step(nextTask):undefined} position={index>=0?`${index+1} / ${order.length}`:''} key={`${taskKey(selected)}:${selected.revision}:${selected.version}:${selected.bucket}${wide?'':`:${selected.title}:${selected.taskTitle}`}`} task={selected} latest={latestSelected} p={p} onRelease={props.release?task=>release([task]):undefined} onClose={drop} openAgent={()=>openAgent(selected.id,selected.hostId)} openLink={openLink}/>:null;
@@ -246,7 +246,7 @@ function BoardContent(props:BoardProps){
             (main.current as unknown as HTMLElement).style.setProperty('overflow-anchor','none');
             if(restoreY.current)main.current.scrollTo({y:restoreY.current,animated:false});
           }
-        }} loading={loading} onPane={props.onPane} usage={wanted?.usage?wanted.at:undefined} liveTokens={props.liveTokens} localHost={props.localHost} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} queue={groupsOf('needs').flatMap(g=>g.tasks).slice(0,4)} onOpen={reveal}
+        }} incomplete={!!props.missingCards?.length||!!error} loading={settling} onPane={props.onPane} usage={wanted?.usage?wanted.at:undefined} liveTokens={props.liveTokens} localHost={props.localHost} openAgent={openAgent} tasks={scoped} hosts={hosts} p={p} now={now} kindOf={kind} queue={groupsOf('needs').flatMap(g=>g.tasks).slice(0,4)} onOpen={reveal}
           onShow={({kind,...to})=>{setScope({...everything,...to});show(kind??'all');}}/>:list}
       </ScrollView>
       {beside&&<View style={{flex:1.3,minWidth:0,borderLeftWidth:1,borderLeftColor:p.line}}>{detailPane??<View style={{flex:1,alignItems:'center',justifyContent:'center',padding:24}}><Text style={{color:p.muted,...type.body,textAlign:'center'}}>{opening?'正在读取会话…':'从左侧选择一个会话。'}</Text></View>}</View>}

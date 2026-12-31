@@ -124,26 +124,16 @@ export const TokenPanes=memo(function TokenPanes({usageRequest,source,host,local
  </Pane>;
 
  const gaps=gapsOf(devices,usage.range);
- const trend=Array.from({length:32},(_,i)=>{
-  const from=Math.floor(i*live.output.length/32),to=Math.floor((i+1)*live.output.length/32);
-  return live.output.slice(from,to).reduce((a,b)=>a+b,0);
- });
- const peakRate=Math.max(1,...trend);
  const column=(flex:number,child:ReactNode,line=true)=><View style={{flex,minWidth:0,borderRightWidth:line?1:0,borderRightColor:p.line}}>{child}</View>,under=(child:ReactNode)=><View style={{borderBottomWidth:1,borderBottomColor:p.line}}>{child}</View>;
  return <View ref={root} testID="token-panes" style={{borderBottomWidth:1,borderBottomColor:p.line}}>
-  <Pane title="运行与用量" p={p} last={!expanded} right={<Button p={p} small kind="ghost" label={expanded?'收起用量':'用量详情'} expanded={expanded} onPress={()=>expand(!expanded)}/>}>
+  <Pane title="用量与费用" p={p} last={!expanded} right={<Button p={p} small kind="ghost" label={expanded?'收起用量':'用量详情'} expanded={expanded} onPress={()=>expand(!expanded)}/>}>
    {!expanded&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
     {[
-     ['输出流速',any?fmt(live.rate)+' tok/s':none],
-     ['今日 Token',usage.today===null?none:fmt(usage.today)],
      ['今日估算费用',any&&cost.usd!==null?usd(cost.usd):none],
-     [`近 ${days} 天缓存命中`,read?`${(totals.cacheRead/read*100).toFixed(1)}%`:none]
+     ['今日 Token',usage.today===null?none:fmt(usage.today)]
     ].map(([label,value])=><View key={label} style={{flexGrow:1,flexBasis:width<680?'44%':'20%',gap:4}}>
-     <Text style={meta}>{label}</Text><Text style={{...type.code,color:p.ink,fontSize:width<680?16:21,lineHeight:28}}>{value}</Text>
+     <Text style={meta}>{label}</Text><Text style={{...type.code,color:p.ink,fontSize:16,lineHeight:22}}>{value}</Text>
     </View>)}
-   </View>}
-   {!expanded&&any&&<View accessibilityRole="image" accessibilityLabel={`近 ${minutes} 分钟输出趋势`} style={{marginTop:10,height:24,flexDirection:'row',gap:3,alignItems:'flex-end'}}>
-    {trend.map((n,i)=><View key={i} style={{flex:1,borderRadius:2,height:Math.max(2,n/peakRate*24),backgroundColor:n?tone('running',p).mark:p.line}}/>)}
    </View>}
    {expanded&&!host&&all.length>1&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
     {[{id:'',label:'全部设备'},...all].map(d=><Button key={d.id} label={d.label} p={p} small kind={active===d.id?'primary':'ghost'} onPress={()=>selectHost(d.id)}/>)}

@@ -8,6 +8,8 @@ import {
   liveSchema,
   filesSchema,
   prodRead,
+  acceptanceCount,
+  acceptanceLimit,
   repo,
   services,
   type Service,
@@ -105,6 +107,37 @@ export function ticket(t: any): Ticket {
     refs: [...new Set(refs)],
   };
 }
+const issueList = ['issue', 'list', '-R', repo, '-l', '生产验收', '--state', 'open', '--limit', String(acceptanceLimit), '--json'];
+const numbers = z.array(z.object({ number: z.number().int().positive() })).max(acceptanceLimit);
+// 只列生产验收单编号，不采集集群、日志、正文或版本差异。同一主机所有客户端共享一次采集。
+export function acceptanceCounter(exec: Run, now = Date.now) {
+  let at = 0, busy = false, count: number | null = null;
+  return {
+    read() {
+      const start = now();
+      if (!busy && (!at || start - at >= 180000)) {
+        busy = true;
+        at = start;
+        count = null;
+        void exec('gh', [...issueList, 'number'])
+          .then(raw => {
+            const rows = numbers.parse(JSON.parse(raw));
+            if (at === start && new Set(rows.map(row => row.number)).size === rows.length) count = rows.length;
+          })
+          .catch(() => {}) // 不向客户端传递命令输出。失败时 count 保持为空。
+          .finally(() => { busy = false; });
+      }
+      return { at, count, busy };
+    },
+    observe(live: Live) {
+      if (live.at > at && !live.warnings.some(w => w.includes('生产验收'))) {
+        at = live.at;
+        count = live.issues.length;
+      }
+    },
+  };
+}
+
 export async function collect(exec: Run, tasks = lark, source?: z.infer<typeof sourceSchema>): Promise<Live> {
   const live: Live = {
     at: Date.now(),
@@ -232,22 +265,9 @@ export async function collect(exec: Run, tasks = lark, source?: z.infer<typeof s
       }),
     ),
     tryRead('生产验收 Issue', async () => {
-      const issues = await gh(
-        'issue',
-        'list',
-        '-R',
-        repo,
-        '-l',
-        '生产验收',
-        '--state',
-        'open',
-        '--limit',
-        '1000',
-        '--json',
-        'number,title,body,labels,url',
-      );
+      const issues = await gh(...issueList, 'number,title,body,labels,url');
       live.issues = issues.map(ticket);
-      if (issues.length === 1000) live.warnings.push('验收列表达到 1000 条上限');
+      if (issues.length === acceptanceLimit) live.warnings.push(`验收列表达到 ${acceptanceLimit} 条上限`);
     }),
     tryRead('飞书', async () => {
       live.todos = (await tasks())
@@ -266,6 +286,8 @@ export async function collect(exec: Run, tasks = lark, source?: z.infer<typeof s
 export function registerProd(server: PluginServerContext, home: string) {
   const cache = () => ({ at: 0, id: 0, value: '', busy: false, error: '' });
   const states = { live: cache(), files: cache() };
+  const counter = acceptanceCounter(runner());
+  server.handle(acceptanceCount, () => counter.read());
   server.handle(prodRead, ({ kind, offset, force }) => {
     const state = states[kind];
     if (
@@ -281,6 +303,7 @@ export function registerProd(server: PluginServerContext, home: string) {
           : files().then((x) => filesSchema.parse(x))
       )
         .then((result) => {
+          if ('issues' in result) counter.observe(result);
           state.value = JSON.stringify(result);
           state.id++;
           state.error = '';

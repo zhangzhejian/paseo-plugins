@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {CountMotion} from './motion';
 import {mono,tone,type,web,type Palette} from './theme';
 
-export const VERSION='0.16.0';
+export const VERSION='0.18.0';
 /** react-native-web 会额外给出悬停状态。 */
 export type Press={pressed:boolean;hovered?:boolean};
 /** 选中状态。react-native-web 不认 accessibilityState，要直接写 aria 属性；网页里的按钮用 aria-pressed。 */
@@ -52,12 +52,12 @@ export function Kbd({children,p}:{children:string;p:Palette}){
 }
 
 type ButtonKind='primary'|'outline'|'ghost';
-export function Button({label,text=label,icon,trailing,onPress,p,kind='outline',disabled=false,selected,expanded,small=false,role='button',keycap}:{
- label:string;text?:string;icon?:IconName;trailing?:IconName;onPress:()=>void;p:Palette;kind?:ButtonKind;disabled?:boolean;selected?:boolean;expanded?:boolean;small?:boolean;role?:'button'|'link';keycap?:string;
+export function Button({label,text=label,icon,trailing,onPress,p,kind='outline',disabled=false,selected,expanded,large=false,small=false,role='button',keycap}:{
+ label:string;text?:string;icon?:IconName;trailing?:IconName;onPress:()=>void;p:Palette;kind?:ButtonKind;disabled?:boolean;selected?:boolean;expanded?:boolean;large?:boolean;small?:boolean;role?:'button'|'link';keycap?:string;
 }){
  const primary=kind==='primary',ink=primary?p.onAccent:p.ink;
  return <Pressable accessibilityRole={role} accessibilityLabel={label} {...(selected===undefined||expanded!==undefined?{}:selectedState(selected))} aria-expanded={expanded} disabled={disabled} onPress={onPress}
-  style={({pressed,hovered}:Press)=>({flexDirection:'row',alignItems:'center',alignSelf:'flex-start',maxWidth:'100%',gap:6,minHeight:small?26:32,paddingHorizontal:small?8:12,paddingVertical:small?3:5,borderRadius:6,borderWidth:1,
+  style={({pressed,hovered}:Press)=>({flexDirection:'row',alignItems:'center',alignSelf:'flex-start',maxWidth:'100%',gap:6,minHeight:large?44:small?26:32,paddingHorizontal:small?8:12,paddingVertical:small?3:5,borderRadius:6,borderWidth:1,
    borderColor:primary?p.accent:kind==='ghost'?'transparent':selected?p.ink:p.strong,backgroundColor:primary?p.accent:selected||pressed||hovered?p.raised:'transparent',opacity:disabled?.42:primary&&(pressed||hovered)?.86:1})}>
   {!!icon&&<Icon name={icon} color={primary?p.onAccent:p.sub} size={small?13:14}/>}
   <Text style={{color:ink,fontSize:small?12:13,lineHeight:18,fontWeight:'500',flexShrink:1}}>{text}</Text>
