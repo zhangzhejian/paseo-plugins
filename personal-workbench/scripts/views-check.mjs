@@ -16,7 +16,7 @@ try{
  for(let i=13;i>=1;i--){await page.keyboard.press('k');await expect(page.getByText(`${i} / 36`,{exact:true})).toBeVisible();}
  await expect(rows().first()).toBeInViewport({ratio:1});
  await page.keyboard.press('/');await page.keyboard.type('jk');await expect(search).toHaveValue('jk');await page.keyboard.press('Escape');await expect(search).toHaveValue('');
- await page.keyboard.press('1');await expect(page.getByTestId('cockpit')).toBeVisible();for(const [key,count] of [[2,12],[3,12],[4,6],[5,6],[6,36]]){await page.keyboard.press(String(key));await expect(rows()).toHaveCount(count);}checks.push('键盘 J/K 逐条移动且当前行可见，/ 搜索，1–6 切换分页');
+ await page.keyboard.press('1');await expect(page.getByTestId('cockpit')).toBeVisible();for(const [key,count] of [[2,12],[3,12],[4,6],[5,6],[7,36]]){await page.keyboard.press(String(key));await expect(rows()).toHaveCount(count);}checks.push('键盘 J/K 逐条移动且当前行可见，/ 搜索，1–7 切换分页');
  // 换分页从头看起：列表回到顶部，宽屏打开第一条。
  for(let i=2;i<=12;i++){await page.keyboard.press('j');await expect(page.getByText(`${i} / 36`,{exact:true})).toBeVisible();}
  await expect(rows().first()).not.toBeInViewport();await tab('已交付 12').click();await expect(page.getByText('1 / 12',{exact:true})).toBeVisible();await expect(rows().first()).toBeInViewport({ratio:1});await expect(rows().first()).toHaveAttribute('aria-pressed','true');checks.push('换分页回到顶部并打开第一条');

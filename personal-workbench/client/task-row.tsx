@@ -16,7 +16,7 @@ type Props={task:Task;p:Palette;now:number;active:boolean;onOpen:(task:Task)=>vo
  note?:string;old?:boolean};
 /** 各分页共用的一行：状态标记和结论，下面一行是出处和要你做什么，右侧是距上次更新的时长。 */
 export function TaskRow({task,p,now,active,onOpen,mark,state=false,away=false,note,old=false}:Props){
- const c=tone(mark==='overdue'?'blocked':task.bucket,p),title=plain(headline(task)),said=note??plain(ask(task)||(sameRequest(task.title,headline(task))?'':task.title));
+ const c=tone(mark==='overdue'?'blocked':task.bucket,p),title=plain(headline(task)),said=note??plain(ask(task)||task.auto||(sameRequest(task.title,headline(task))?'':task.title));
  const from=[state?stateLabel(task):'',projectName(task),away?task.hostLabel:''].filter(Boolean).join(' · ');
  return <View style={{backgroundColor:active?p.raised:'transparent',borderBottomWidth:1,borderBottomColor:p.line}}>
   <Pressable testID="task-row" accessibilityRole="button" accessibilityLabel={`查看：${title}`} {...selectedState(active)} onPress={()=>onOpen(task)}

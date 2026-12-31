@@ -1,4 +1,6 @@
 import {readDecisionContext} from '../shared/decision-context';
+import {automation,pickSessions,SessionScan,type Picked} from '../shared/pick-sessions';
+import type {HandoffEntry} from '../shared/handoff';
 import {WorkspaceReader} from '../shared/workspace';
 import {namesFromMessages} from '../shared/names';
 import type {getPaseoClient} from '@getpaseo/plugin/client';
@@ -12,14 +14,16 @@ export async function bounded<T>(work:Promise<T>,ms=12000):Promise<T>{let timer:
 export type ObservationCache=Map<string,{stamp:string;time:number;observation:Observation}>;
 export class RemoteReader {
  private workspaces=new Map<string,WorkspaceReader>();
- constructor(private hydrate:(o:Observation)=>Promise<Task>,private cache:ObservationCache=new Map()){}
- private async observe(api:Api,host:{id:string;label:string},agent:Agent,force=false):Promise<Observation>{
+ private scans=new Map<string,SessionScan<Agent>>();
+ constructor(private hydrate:(o:Observation)=>Promise<Task>,private cache:ObservationCache=new Map(),private cards:(hostId:string,ids:string[])=>Promise<Record<string,HandoffEntry[]>>=async()=>({})){}
+ private async observe(api:Api,host:{id:string;label:string},{agent,auto,repeated}:Picked<Agent>,force=false):Promise<Observation>{
+  const kind={auto,repeated};
   let reader=this.workspaces.get(host.id);if(!reader){reader=new WorkspaceReader();this.workspaces.set(host.id,reader);}
   const workspace=await reader.read(api,agent.workspaceId);
   const key=JSON.stringify([host.id,agent.id]),stamp=JSON.stringify([agent.workspaceId,agent.status,agent.lastUserMessageAt,agent.attentionTimestamp,agent.updatedAt,agent.attentionReason,agent.backgroundWork,agent.title,agent.cwd,agent.provider,agent.pendingPermissions]);
   let cached=this.cache.get(key);
-  if(!force&&cached?.stamp===stamp&&Date.now()-cached.time<300000)return {...cached.observation,hostLabel:host.label,...workspace};
-  const o:Observation={...workspace,hostId:host.id,hostLabel:host.label.slice(0,300),id:agent.id,title:(agent.title||'未命名任务').slice(0,500),workspace:agent.cwd.slice(0,3000),provider:agent.provider,status:agent.status,updatedAt:agent.updatedAt,lastUserMessageAt:agent.lastUserMessageAt,permission:agent.attentionReason==='permission'||('pendingPermissions' in agent&&Array.isArray(agent.pendingPermissions)&&agent.pendingPermissions.length>0),error:agent.attentionReason==='error',background:(agent.backgroundWork?.runningCount??agent.backgroundWork?.count??0)>0,reply:'',source:'',warning:''};
+  if(!force&&cached?.stamp===stamp&&Date.now()-cached.time<300000)return {...cached.observation,hostLabel:host.label,...workspace,...kind};
+  const o:Observation={...workspace,...kind,hostId:host.id,hostLabel:host.label.slice(0,300),id:agent.id,title:(agent.title||'未命名任务').slice(0,500),workspace:agent.cwd.slice(0,3000),provider:agent.provider,status:agent.status,updatedAt:agent.updatedAt,lastUserMessageAt:agent.lastUserMessageAt,permission:agent.attentionReason==='permission'||('pendingPermissions' in agent&&Array.isArray(agent.pendingPermissions)&&agent.pendingPermissions.length>0),error:agent.attentionReason==='error',background:(agent.backgroundWork?.runningCount??agent.backgroundWork?.count??0)>0,reply:'',source:'',warning:''};
   const running=['running','initializing'].includes(agent.status);
   Object.assign(o,namesFromMessages(agent.title||'',[],cached?.observation.titleOrigin==='first-request'?[cached.observation.title]:[]));
   if(running&&cached?.observation.lastUserMessageAt===agent.lastUserMessageAt){o.taskTitle=cached.observation.taskTitle;o.taskTitleOrigin=cached.observation.taskTitleOrigin;}
@@ -36,10 +40,12 @@ export class RemoteReader {
   }catch{o.warning='远程会话记录读取失败，状态不代表任务完成';}
   o.title=o.title.slice(0,500);observationSchema.parse(o);this.cache.set(key,{stamp,time:o.warning?0:Date.now(),observation:o});if(this.cache.size>200)this.cache.delete(this.cache.keys().next().value!);return o;
  }
- async observation(api:Api,host:{id:string;label:string},id:string){const snapshot=await bounded(api.agents.ref(id).refresh());if(!snapshot)throw new Error('来源主机上的会话已不可用');return this.observe(api,host,snapshot.agent,true);}
+ async observation(api:Api,host:{id:string;label:string},id:string){const snapshot=await bounded(api.agents.ref(id).refresh());if(!snapshot)throw new Error('来源主机上的会话已不可用');return this.observe(api,host,{agent:snapshot.agent,auto:automation(snapshot)},true);}
  async detail(api:Api,host:{id:string;label:string},id:string){const observation=await this.observation(api,host,id);const task=await this.hydrate({...observation,decisionContext:undefined});return {...task,decisionContext:observation.decisionContext};}
  async board(api:Api,host:{id:string;label:string},cancelled:()=>boolean=()=>false,onProgress?:(board:Board)=>void):Promise<Board>{
-  const page=await bounded(api.agents.list({filter:{includeArchived:false},sort:[{key:'updated_at',direction:'desc'}],page:{limit:60},timeout:10000}));
+  let scan=this.scans.get(host.id);if(!scan)this.scans.set(host.id,scan=new SessionScan());
+  const {entries,capped}=await scan.read(page=>bounded(api.agents.list({filter:{includeArchived:false},sort:[{key:'updated_at',direction:'desc'}],page,timeout:10000})));
+  const picked=pickSessions(entries,await bounded(this.cards(host.id,entries.map(e=>e.agent.id))).catch(()=>({})));
   const tasks:Task[]=[],deadline=Date.now()+25000;
   let index=0,stopped=false,pending:ReturnType<typeof setTimeout>|undefined;
   const snapshot=()=>tasks.map(t=>({...t,decisionContext:undefined,reply:''}));
@@ -49,7 +55,7 @@ export class RemoteReader {
    if(stopped||cancelled())return;
    const status=interrupted?'会话读取中断':'正在读取会话';
    try{
-    onProgress?.({tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated:true,warning:`${status}：${tasks.length}/${page.entries.length}，已读到的任务先显示`});
+    onProgress?.({tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated:true,warning:`${status}：${tasks.length}/${picked.length}，已读到的任务先显示`});
    }catch(error){
     stopped=true;
     throw error;
@@ -57,15 +63,15 @@ export class RemoteReader {
   };
   // 每次读取独立合并进度。首条立即显示，其余最多等 100ms，最后由调用方直接展示完整结果。
   const worker=async(reportError:(error:unknown)=>void)=>{
-   while(index<page.entries.length&&!cancelled()&&!stopped&&Date.now()<deadline){
-    const observation=await this.observe(api,host,page.entries[index++].agent);
+   while(index<picked.length&&!cancelled()&&!stopped&&Date.now()<deadline){
+    const observation=await this.observe(api,host,picked[index++]);
     if(cancelled()||stopped)return;
     const task=await bounded(this.hydrate({...observation,decisionContext:undefined}));
     if(cancelled()||stopped)return;
     tasks.push(task);
     if(!onProgress||pending!==undefined)continue;
     if(tasks.length===1)publish();
-    else if(tasks.length<page.entries.length)pending=setTimeout(()=>{
+    else if(tasks.length<picked.length)pending=setTimeout(()=>{
      try{publish();}catch(error){reportError(error);}
     },100);
    }
@@ -85,7 +91,7 @@ export class RemoteReader {
    clearTimeout(pending);
   }
   if(cancelled())throw new Error('主机读取已取消');
-  const truncated=page.pageInfo.hasMore||tasks.length<page.entries.length;
+  const truncated=capped||tasks.length<entries.length;
   tasks.sort((a,b)=>buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
   return {tasks:snapshot(),fetchedAt:new Date().toISOString(),truncated,warning:''};
  }

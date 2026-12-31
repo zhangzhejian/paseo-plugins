@@ -74,7 +74,7 @@ export function tone(bucket:Bucket,p:Palette):Tone{
 }
 
 /** 四类会话各用哪种状态的标记和颜色。橙、青、蓝三色已用色盲模拟校验，灰色只表示“其他”。 */
-export const kindBucket:Record<Kind,Bucket>={needs:'decision',release:'review',running:'running',other:'unknown'};
+export const kindBucket:Record<Kind,Bucket>={needs:'decision',release:'review',running:'running',other:'unknown',auto:'action'};
 
 /** 编号、路径、时间和数字用等宽字体；本机装了 JetBrains Mono 就用它，和终端一致。 */
 export const mono:TextStyle={

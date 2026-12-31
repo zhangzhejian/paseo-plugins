@@ -5,7 +5,7 @@ import {previewPalette as palette} from './themes';
 import type {Board} from '../shared/model';
 import {FleetPreview} from './fleet';
 import {FooterPreview} from './footer';
-import {fixture,busyFixture,demoContext,demoCards} from './fixtures';
+import {fixture,busyFixture,autoFixture,demoContext,demoCards} from './fixtures';
 import {applyHandoffs} from '../shared/handoff-view';
 import {tokenLive,tokenSnapshot} from './token-fixtures';
 import type {TokenRange} from '../shared/tokens';
@@ -16,7 +16,7 @@ function usePreviewTokens(range:TokenRange,minutes:30|60):DeviceTokens[]{
  void tick;return [{id:'host-a',label:'MacBook-Pro-24.local',status:'ready',live:tokenLive('local',minutes),snapshot:tokenSnapshot('local',range)},{id:'host-b',label:'Ouraca的Mac Mini',status:'ready',live:tokenLive('remote-a',minutes),snapshot:tokenSnapshot('remote-a',range)},{id:'host-c',label:'Danny',status:'missing',error:'此设备未接入 Token 采集器'}];
 }
 function App(){
- const [board,setBoard]=useState<Board>(()=>{if(location.search.includes('busy'))return busyFixture();try{return JSON.parse(localStorage.getItem('workbench-context-preview')||'null')||fixture();}catch{return fixture();}});
+ const [board,setBoard]=useState<Board>(()=>{if(location.search.includes('auto'))return autoFixture();if(location.search.includes('busy'))return busyFixture();try{return JSON.parse(localStorage.getItem('workbench-context-preview')||'null')||fixture();}catch{return fixture();}});
  useEffect(()=>{const update=(event:Event)=>{const {id,patch}=(event as CustomEvent).detail;setBoard(b=>({...b,tasks:b.tasks.map(t=>t.id===id?{...t,...patch,...(patch.reply!==undefined?{decisionContext:demoContext(Number(id.split('-')[1]),patch.reply)}:patch.revision?{decisionContext:undefined}:{})}:t),fetchedAt:new Date().toISOString()}));};window.addEventListener('workbench:demo-update',update);return()=>window.removeEventListener('workbench:demo-update',update);},[]);
  const cards=demoCards(id=>board.tasks.find(t=>t.id===id)?.updatedAt??new Date().toISOString());
  const withCards=!location.search.includes('cards')?board:{...board,tasks:applyHandoffs(board.tasks,Object.fromEntries(Object.entries(cards).map(([id,c])=>[JSON.stringify(['',id]),c])))};

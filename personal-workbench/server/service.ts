@@ -1,3 +1,5 @@
+import {automation,pickSessions,SessionScan,type Picked} from '../shared/pick-sessions';
+import type {HandoffEntry} from '../shared/handoff';
 import {readDecisionContext,type DecisionContext} from '../shared/decision-context';
 import {WorkspaceReader} from '../shared/workspace';
 import {namesFromMessages,type TaskNames} from '../shared/names';
@@ -12,9 +14,10 @@ export class Service {
   private workspaces=new WorkspaceReader();
   private names=new Map<string,{userAt:string|null;value:TaskNames}>();
   private replies=new Map<string,{decisionContext?:DecisionContext;stamp:string;at:number;reply:string;source:string;warning:string}>();
-  constructor(private store:Store){}
+  private scan=new SessionScan<Agent>();
+  constructor(private store:Store,private cards:(ids:string[])=>Promise<Record<string,HandoffEntry[]>>=async()=>({})){}
   invalidate(id:string){this.replies.delete(id);}
-  async task(api:Api,agent:Agent,force=false):Promise<Task>{
+  async task(api:Api,{agent,auto,repeated}:Picked<Agent>,force=false):Promise<Task>{
     const stamp=JSON.stringify([agent.lastUserMessageAt,agent.status,agent.attentionTimestamp,agent.updatedAt]);
     let observation=this.replies.get(agent.id);
     const running=['running','initializing'].includes(agent.status);
@@ -44,23 +47,27 @@ export class Service {
     const revision=hash(JSON.stringify([agent.id,agent.lastUserMessageAt,observation.source,observation.reply]));
     const record=await this.store.read(`${agent.id}:${revision}`);
     const state=classify({status:agent.status,permission:agent.attentionReason==='permission'||('pendingPermissions' in agent&&Array.isArray(agent.pendingPermissions)&&agent.pendingPermissions.length>0),error:agent.attentionReason==='error',background:(agent.backgroundWork?.runningCount??agent.backgroundWork?.count??0)>0,reply:observation.reply,accepted:record.annotation.accepted});
-    return {decisionContext:observation.decisionContext,...await this.workspaces.read(api,agent.workspaceId),id:agent.id,...names,title:agent.title||names.title,titleOrigin:agent.title?'paseo':names.titleOrigin,taskTitle:names.taskTitleOrigin==='session'?namesFromMessages(agent.title||names.title,[]).taskTitle:names.taskTitle,workspace:agent.cwd,provider:agent.provider,status:agent.status,updatedAt:agent.updatedAt,revision,...record,...state,...closeout(observation.reply,state),reply:observation.reply,source:observation.source,warning:observation.warning};
+    return {auto,repeated,decisionContext:observation.decisionContext,...await this.workspaces.read(api,agent.workspaceId),id:agent.id,...names,title:agent.title||names.title,titleOrigin:agent.title?'paseo':names.titleOrigin,taskTitle:names.taskTitleOrigin==='session'?namesFromMessages(agent.title||names.title,[]).taskTitle:names.taskTitle,workspace:agent.cwd,provider:agent.provider,status:agent.status,updatedAt:agent.updatedAt,revision,...record,...state,...closeout(observation.reply,state),reply:observation.reply,source:observation.source,warning:observation.warning};
   }
   async board(api:Api):Promise<Board>{
-    const page=await api.agents.list({filter:{includeArchived:false},sort:[{key:'updated_at',direction:'desc'}],page:{limit:60},timeout:15000});
+    const {entries,capped}=await this.scan.read(page=>api.agents.list({filter:{includeArchived:false},sort:[{key:'updated_at',direction:'desc'}],page,timeout:15000}));
+    const picked=pickSessions(entries,await this.cards(entries.map(e=>e.agent.id)).catch(()=>({})));
     const tasks:Task[]=[];let index=0;
-    await Promise.all(Array.from({length:4},async()=>{while(index<page.entries.length){const entry=page.entries[index++];tasks.push(await this.task(api,entry.agent));}}));
-    tasks.sort((a,b)=>buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
-    let truncated=page.pageInfo.hasMore;
+    await Promise.all(Array.from({length:4},async()=>{while(index<picked.length)tasks.push(await this.task(api,picked[index++]));}));
+    // 先放等用户的，再按大小截断；最后才按状态排序。
+    const rank=new Map(picked.map((s,i)=>[s.agent.id,i]));
+    tasks.sort((a,b)=>rank.get(a.id)!-rank.get(b.id)!);
+    let truncated=capped||picked.length<entries.length;
     const compact:Task[]=[];
     for(const task of tasks){const annotation={...emptyAnnotation(),goal:task.annotation.goal.slice(0,160),result:task.annotation.result.slice(0,240),stages:task.annotation.stages,accepted:task.annotation.accepted};for(const key of ['implementation','deployment','effect'] as const)annotation.stages={...annotation.stages,[key]:{...annotation.stages[key],evidence:''}};const row={...task,decisionContext:undefined,reply:'',summary:task.summary.slice(0,300),annotation};if(Buffer.byteLength(JSON.stringify([...compact,row]))>96000){truncated=true;break;}compact.push(row);}
+    compact.sort((a,b)=>buckets.indexOf(a.bucket)-buckets.indexOf(b.bucket)||b.updatedAt.localeCompare(a.updatedAt));
     return {tasks:compact,fetchedAt:new Date().toISOString(),truncated,warning:''};
   }
-  async detail(api:Api,id:string):Promise<Task>{const snapshot=await api.agents.ref(id).refresh();if(!snapshot)throw new Error('会话已不可用');const task=await this.task(api,snapshot.agent,true);while(Buffer.byteLength(JSON.stringify(task))>110000&&task.reply.length){task.reply=task.reply.slice(Math.ceil(task.reply.length/4));task.warning='回复因传输大小限制仅展示末尾，请打开原会话核查';}return task;}
+  async detail(api:Api,id:string):Promise<Task>{const snapshot=await api.agents.ref(id).refresh();if(!snapshot)throw new Error('会话已不可用');const task=await this.task(api,{agent:snapshot.agent,auto:automation(snapshot)},true);while(Buffer.byteLength(JSON.stringify(task))>110000&&task.reply.length){task.reply=task.reply.slice(Math.ceil(task.reply.length/4));task.warning='回复因传输大小限制仅展示末尾，请打开原会话核查';}return task;}
   async save(api:Api,input:{id:string;revision:string;version:number;annotation:Annotation}):Promise<Task>{
     const snapshot=await api.agents.ref(input.id).refresh();
     if(!snapshot)throw new Error('会话已不可用，请刷新');
-    const task=await this.task(api,snapshot.agent,true);
+    const task=await this.task(api,{agent:snapshot.agent,auto:automation(snapshot)},true);
     if(task.revision!==input.revision)throw new Error('Agent 已产生新一轮内容，请刷新后重新核查；本次未保存');
     validateAnnotation(input.annotation,task.bucket);
     const record=await this.store.write(`${task.id}:${task.revision}`,input.version,input.annotation);

@@ -30,6 +30,12 @@ export function busyFixture():Board{
  return {...base,tasks,hosts:[{id:'host-a',label:'MacBook-Pro-24.local',status:'online',sync:'live',error:'',updatedAt:new Date().toISOString()},{id:'host-b',label:'Ouraca的Mac Mini',status:'online',sync:'polling',error:'',updatedAt:new Date().toISOString()},{id:'host-c',label:'Danny',status:'offline',sync:'polling',error:'Paseo 尚未连接此主机',updatedAt:''}]};
 }
 
+/** busyFixture 加上自动任务：6 次评测和日报归组，Sentry 两次报同一件事，只有较新的一次在等用户。 */
+export function autoFixture():Board{
+ const base=busyFixture(),make=(i:number,auto:string,bucket:'blocked'|'review'|'action',summary:string,repeated?:boolean)=>({...base.tasks[1],id:`auto-${i}`,auto,repeated,title:'Hub agent',taskTitle:undefined,bucket,summary,reason:'交接卡',project:'/Projects/course',workspace:'/Projects/course',hostId:'host-b',hostLabel:'Ouraca的Mac Mini',updatedAt:new Date(Date.now()-(i+1)*36e5).toISOString(),revision:`auto-round-${i}`});
+ return {...base,tasks:[...base.tasks,make(0,'生产任务体验评测','blocked','计划已到期，本次没有启动评测；不需要你处理'),make(1,'生产任务体验评测','blocked','计划已到期，本次没有启动评测；不需要你处理'),make(2,'生产任务体验评测','review','单次轮询正常结束，无新增失败；不需要你处理'),make(3,'DevOps 日报','review','日报已生成：24 小时合入 60 个 PR，不需要你处理'),make(4,'Sentry 跟进','action','Sentry 检查没做成：本机没有令牌，需要你配置'),make(28,'Sentry 跟进','action','Sentry 检查没做成：本机没有令牌，需要你配置',true)]};
+}
+
 import type {HandoffEntry} from '../shared/handoff';
 /** Demo cards for the preview: a decision card for demo-2 and a delivered card for demo-5 (keyed by task id). */
 export function demoCards(updatedAt:(id:string)=>string):Record<string,HandoffEntry>{
