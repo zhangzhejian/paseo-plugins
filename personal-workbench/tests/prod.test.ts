@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { aligned, filesSchema, included, prepareText, services } from '../shared/prod';
+import { aligned, filesSchema, included, prepareNotice, prepareText, services } from '../shared/prod';
 import { files } from '../server/prod-files';
 import { change, collect, deployment, ticket } from '../server/prod';
 const version = 'v2026.12.25-2',
@@ -151,7 +151,6 @@ test('决定单变更、暂停、回退、告警和次日统计有独立证据',
     const back = (await files(root)).records[0];
     assert.match(back.stage, /退回/);
     assert.match(back.warning, /不完整/);
-    assert.match(prepareText, /停在决定单/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -168,4 +167,14 @@ test('未配置时不连接默认集群', async () => {
   );
   assert.ok(!commands.includes('kubectl'));
   assert.match(result.warnings.join(' '), /prod-source/);
+});
+
+test('准备发布止于决定单；会合并修复、作废旧批次这两件事，确认框里先说明', () => {
+  assert.match(prepareText, /做到决定单为止。这不是发布批准：不推发布分支，不做正式构建，不建部署单，不改生产/);
+  assert.match(prepareText, /回退每次都要先经我同意/);
+  for (const side of [/修复分支.*合并并部署 Test/, /作废/]) {
+    assert.match(prepareText, side);
+    assert.match(prepareNotice, side);
+  }
+  assert.match(prepareNotice, /不批准生产操作/);
 });

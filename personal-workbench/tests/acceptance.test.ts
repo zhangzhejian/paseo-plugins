@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptanceIssue, inboxPrompt, reports } from '../client/acceptance';
+import { acceptanceIssue, inboxPrompt, reports, scopeNotice } from '../client/acceptance';
 import { Dispatches, progress } from '../client/dispatch';
 import type { Item } from '../shared/inbox';
 import type { Task } from '../shared/model';
@@ -22,13 +22,18 @@ test('专用账号实测仅用于目标仓库的生产验收 Issue，混合派�
     { ...issue, url: issue.url + '/edit' },
   ]) {
     assert.ok(!acceptanceIssue(item));
-    assert.doesNotMatch(inboxPrompt([item], 'job'), /专用验收账号/);
+    assert.doesNotMatch(inboxPrompt([item], 'job'), /批准/);
   }
   const prompt = inboxPrompt([other, issue], 'job');
   const [run, read] = prompt.split('以下事项仅做只读核查');
   assert.ok(run.includes(issue.url) && !run.includes(other.url) && read.includes(other.url));
-  assert.match(run, /必要、可恢复的写入/);
-  assert.match(run, /禁止使用真实用户/);
+  // 确认框里写的，就是 Agent 收到的批准和禁止，一字不差。
+  const approved = scopeNotice.split('\n').filter((line) => line.startsWith('· '));
+  assert.ok(approved.length >= 3);
+  for (const line of approved) assert.ok(run.includes('\n- ' + line.slice(2) + '\n'), line);
+  const forbidden = scopeNotice.split('\n').at(-1)!;
+  assert.match(forbidden, /^仍然禁止：.*真实学员.*付款.*回退.*直接改库/);
+  assert.ok(run.includes(forbidden));
 });
 
 test('缺资源保留部分进度，未通过计入实测，拒绝错轮、示例和矛盾数字', () => {

@@ -15,8 +15,8 @@ try {
     await tab('生产验收');
     await click('关联待发布改动');
     await click('全部验收 1 项');
-    await expect(page.getByText(/仅以下 Issue/)).toContainText('/issues/142');
-    await expect(page.getByText(/仅以下 Issue/)).not.toContainText('/issues/200');
+    await expect(page.getByText(/请完成下面这些 botlearn-course 生产验收单/)).toContainText('/issues/142');
+    await expect(page.getByText(/请完成下面这些 botlearn-course 生产验收单/)).not.toContainText('/issues/200');
     await click('取消');
     await click('全部');
     await click('全部验收 35 项');

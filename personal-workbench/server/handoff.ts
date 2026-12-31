@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {z} from 'zod';
 import {HANDOFF_CONVENTION,WRAPUP_PROMPT,canArchiveAfter,handoffSchema,parseHandoff,type Handoff} from '../shared/handoff';
 import {HandoffStore} from './handoff-store';
+import {onlyPicks} from '../shared/reply-choice';
 import {findBinary,runFork,type ForkTarget} from './fork-card';
 type PaseoApi=PluginHandlerContext['paseo'];
 
@@ -31,7 +32,9 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  const readSettings=(s:Awaited<ReturnType<typeof settings.read>>)=>{current=s.status==='ready'?{...DEFAULTS,...(s.values as Partial<Settings>)}:DEFAULTS;};
  void settings.read().then(readSettings).catch(()=>{});
  const stopSettings=settings.subscribe(readSettings);
- const injected=new Set<string>(),pending=new Map<string,Handoff>(),forking=new Set<string>(),wrapping=new Set<string>();
+ const injected=new Set<string>(),pending=new Map<string,Handoff>(),forking=new Set<string>();
+ // Sessions being wrapped up. `sent` until the wrap-up turn ends; then the card whose decision or pending check still stands between the session and the archive.
+ const wrapping=new Map<string,'sent'|Handoff>();
 
  const tool=defineAgentTool({name:'handoff',title:'提交交接卡',description:'每一轮结束前调用一次，提交给用户看的结构化交接卡。校验不通过会返回修改说明，改好后重新调用。',input:handoffSchema,
   execute(input,{agent}){
@@ -55,14 +58,26 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
  });
 
  const offAfter=server.addHook('agent.turn.after',async({agent,turnId,outcome},{paseo})=>{
-  const wrap=wrapping.delete(agent.id);
+  const wrap=wrapping.get(agent.id);wrapping.delete(agent.id);
   if(agent.background||!injected.has(agent.id)&&!pending.has(agent.id)&&!wrap)return;
   const at=new Date().toISOString();let card=pending.get(agent.id);pending.delete(agent.id);
   if(card){await store.add({agentId:agent.id,turnId,at,source:'tool',provider:agent.provider,card});onChange();}
   else if(outcome.kind==='completed')card=await forkCard(paseo,agent,turnId,at);
-  // 收尾归档: archive only when the wrap-up turn finished and the card leaves nothing for the user.
-  if(wrap&&outcome.kind==='completed'&&card&&canArchiveAfter(card)){try{await paseo.agents.ref(agent.id).archive();onChange();}catch{}}
+  // 收尾归档: archive once a card leaves nothing for the user. Until then the wrap-up stays open across the user's picks and the agent's own follow-up turns.
+  if(!wrap||!card||outcome.kind!=='completed'||!await onlyWrapup(paseo,agent.id,turnId,wrap))return;
+  if(!canArchiveAfter(card)){wrapping.set(agent.id,card);return;}
+  try{await paseo.agents.ref(agent.id).archive();onChange();}catch{}
  });
+
+ /** Nothing new was asked in this turn: only the wrap-up message, bare picks, or no user message at all (a scheduled check, a finished background task). Unreadable means no. */
+ async function onlyWrapup(paseo:PaseoApi,agentId:string,turnId:string|null,wrap:'sent'|Handoff){
+  if(!turnId)return false;
+  try{
+   const {entries}=await paseo.agents.ref(agentId).timeline.refetch({direction:'tail',limit:1,wholeTurns:true});
+   const rows=entries.filter(e=>e.turnId===turnId);
+   return rows.length>0&&rows.every(({item})=>item.type!=='user_message'||item.text.trim()===WRAPUP_PROMPT||onlyPicks(item.text,wrap==='sent'?undefined:wrap));
+  }catch{return false;}
+ }
 
  async function forkCard(paseo:PaseoApi,agent:{id:string;provider:string;cwd:string},turnId:string|null,at:string):Promise<Handoff|undefined>{
   if(!current.fork||forking.has(agent.id)){await store.miss(at);return;}
@@ -80,12 +95,12 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
   finally{forking.delete(agent.id);}
  }
 
- /** 收尾归档: ask an idle session to release what it started; the turn-after hook archives it if nothing is left for the user. */
+ /** 收尾归档: ask an idle session to settle what the user asked for and clean up; the turn-after hook archives it once nothing is left. */
  async function wrapup(paseo:PaseoApi,agentId:string,requireMessage=false){
   const ref=paseo.agents.ref(agentId),snapshot=await ref.refresh();
   if(!snapshot)throw Error('会话已不可用');
   const a=snapshot.agent;
-  if(wrapping.has(agentId))throw Error('已发送收尾指令');
+  if(wrapping.get(agentId)==='sent')throw Error('已发送收尾指令');
   if(a.archivedAt)throw Error('会话已归档');
   // closed = the provider process has stopped; sending reopens it. Only a live turn or a pending permission blocks wrap-up.
   if(a.status==='running'||a.status==='initializing')throw Error('会话正在运行，等它停下再收尾归档');
@@ -94,7 +109,7 @@ export function registerHandoff(server:PluginServerContext,dataDir:string,onChan
   if(a.status!=='idle'&&a.cwd&&!existsSync(a.cwd)){
    if(requireMessage)throw Error('工作目录不存在，无法发送收尾指令');
    await ref.archive();onChange();return {ok:true as const,archived:true};}
-  wrapping.add(agentId);
+  wrapping.set(agentId,'sent');
   try{await ref.send(WRAPUP_PROMPT);}catch(e){wrapping.delete(agentId);throw e;}
   return {ok:true as const,archived:false};
  }
