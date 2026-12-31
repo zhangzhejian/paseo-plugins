@@ -1,6 +1,7 @@
-import {memo,useRef,useState,type ReactNode} from 'react';
+import {memo,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Pressable,Text,View} from 'react-native';
 import {combineCost,combineLive,costNote,streamName,total,usd,type TokenRange} from '../shared/tokens';
+import {useRemembered} from './page-memory';
 import {fmt,type TokenSource} from './overview';
 import {dayOf,gapsOf,liveOf,usageOf,type Rank,type RankRow} from './token-view';
 import {alpha,tone,type,web,type Palette} from './theme';
@@ -34,7 +35,7 @@ function Throughput({values,start,minutes,p}:{values:number[];start:number;minut
 }
 
 /** 指挥舱里的 Token：左边是现在的流速，右边是一段时间的用量和排行。只在看得见时读取。 */
-export const TokenPanes=memo(function TokenPanes({source,host,localHost,narrowed,width,openAgent,p}:{source:TokenSource;
+export const TokenPanes=memo(function TokenPanes({usageRequest,source,host,localHost,narrowed,width,openAgent,p}:{usageRequest?:number;source:TokenSource;
  /** 只看一台设备时的设备 id。 */
  host?:string;
  /** 打开工作台的这台设备；和会话清单一样，只有别的设备上的会话才写设备名。 */
@@ -42,7 +43,18 @@ export const TokenPanes=memo(function TokenPanes({source,host,localHost,narrowed
  /** 指挥舱正按项目、标签或搜索筛选；Token 只能按设备筛选。 */
  narrowed:boolean;width:number;openAgent:(id:string,hostId:string)=>void;p:Palette}){
  const root=useRef<View>(null),seen=useInView(root),[choice,setChoice]=useState(last),[open,setOpen]=useState(false),pick=(change:Partial<Choice>)=>setChoice(last={...last,...change});
- const all=source(choice.range,choice.minutes,seen),devices=host?all.filter(d=>d.id===host):all;
+ const [expanded,expand]=useRemembered('home.usage',!!usageRequest);
+ useEffect(()=>{
+  if(!usageRequest)return;
+  expand(true);
+  if(!web)return;
+  const frame=requestAnimationFrame(()=>(root.current as unknown as HTMLElement|null)?.scrollIntoView({block:'start'}));
+  return ()=>cancelAnimationFrame(frame);
+ },[usageRequest]);
+ const [selectedHost,selectHost]=useState('');
+ const all=source(choice.range,choice.minutes,seen);
+ const active=host||(expanded&&all.some(d=>d.id===selectedHost)?selectedHost:'');
+ const devices=active?all.filter(d=>d.id===active):all;
  const ready=devices.flatMap(d=>{const live=liveOf(d);return live?[{id:d.id,label:d.label,at:d.updatedAt,live}]:[];}),any=ready.length>0,none='—';
  // 换时长后各设备的新数据先后到达，到齐之前按较短的那一段画。
  const minutes=any?Math.min(...ready.map(d=>d.live.output.length))/6:choice.minutes,live=combineLive(ready.map(d=>d.live),minutes as 30|60);
@@ -111,11 +123,36 @@ export const TokenPanes=memo(function TokenPanes({source,host,localHost,narrowed
   {!shown.length&&<Text style={meta}>{has?'这段时间没有用量。':'—'}</Text>}
  </Pane>;
 
+ const gaps=gapsOf(devices,usage.range);
+ const trend=Array.from({length:32},(_,i)=>{
+  const from=Math.floor(i*live.output.length/32),to=Math.floor((i+1)*live.output.length/32);
+  return live.output.slice(from,to).reduce((a,b)=>a+b,0);
+ });
+ const peakRate=Math.max(1,...trend);
  const column=(flex:number,child:ReactNode,line=true)=><View style={{flex,minWidth:0,borderRightWidth:line?1:0,borderRightColor:p.line}}>{child}</View>,under=(child:ReactNode)=><View style={{borderBottomWidth:1,borderBottomColor:p.line}}>{child}</View>;
  return <View ref={root} testID="token-panes" style={{borderBottomWidth:1,borderBottomColor:p.line}}>
-  {wide?<View style={{flexDirection:'row'}}>{column(1,flow)}{column(1.1,amount)}{column(1.1,ranking,false)}</View>
+  <Pane title="运行与用量" p={p} last={!expanded} right={<Button p={p} small kind="ghost" label={expanded?'收起用量':'用量详情'} expanded={expanded} onPress={()=>expand(!expanded)}/>}>
+   {!expanded&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
+    {[
+     ['输出流速',any?fmt(live.rate)+' tok/s':none],
+     ['今日 Token',usage.today===null?none:fmt(usage.today)],
+     ['今日估算费用',any&&cost.usd!==null?usd(cost.usd):none],
+     [`近 ${days} 天缓存命中`,read?`${(totals.cacheRead/read*100).toFixed(1)}%`:none]
+    ].map(([label,value])=><View key={label} style={{flexGrow:1,flexBasis:width<680?'44%':'20%',gap:4}}>
+     <Text style={meta}>{label}</Text><Text style={{...type.code,color:p.ink,fontSize:width<680?16:21,lineHeight:28}}>{value}</Text>
+    </View>)}
+   </View>}
+   {!expanded&&any&&<View accessibilityRole="image" accessibilityLabel={`近 ${minutes} 分钟输出趋势`} style={{marginTop:10,height:24,flexDirection:'row',gap:3,alignItems:'flex-end'}}>
+    {trend.map((n,i)=><View key={i} style={{flex:1,borderRadius:2,height:Math.max(2,n/peakRate*24),backgroundColor:n?tone('running',p).mark:p.line}}/>)}
+   </View>}
+   {expanded&&!host&&all.length>1&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+    {[{id:'',label:'全部设备'},...all].map(d=><Button key={d.id} label={d.label} p={p} small kind={active===d.id?'primary':'ghost'} onPress={()=>selectHost(d.id)}/>)}
+   </View>}
+   {!expanded&&!!gaps.length&&<Text style={{...meta,marginTop:8,color:tone('decision',p).text}}>{gaps.join(' · ')}</Text>}
+  </Pane>
+  {expanded&&<>{wide?<View style={{flexDirection:'row'}}>{column(1,flow)}{column(1.1,amount)}{column(1.1,ranking,false)}</View>
    :stacked?<>{under(<View style={{flexDirection:'row'}}>{column(1,flow)}{column(1.1,amount,false)}</View>)}{ranking}</>
    :<>{under(flow)}{under(amount)}{ranking}</>}
-  <Text testID="token-notes" style={{...meta,paddingHorizontal:16,paddingVertical:8,borderTopWidth:1,borderTopColor:p.line}}>{[...gapsOf(devices,usage.range),arrived>0&&`流速图不含 ${fmt(arrived)} tokens：来源没有记录用时`,`花费按 API 标价估算，不是订阅账单${unpriced?`（${unpriced}）`:''}`].filter(Boolean).join(' · ')}</Text>
+  <Text testID="token-notes" style={{...meta,paddingHorizontal:16,paddingVertical:8,borderTopWidth:1,borderTopColor:p.line}}>{[...gaps,arrived>0&&`流速图不含 ${fmt(arrived)} tokens：来源没有记录用时`,`花费按 API 标价估算，不是订阅账单${unpriced?`（${unpriced}）`:''}`].filter(Boolean).join(' · ')}</Text></>}
  </View>;
 });

@@ -9,14 +9,14 @@ try{
  await page.setViewportSize({width:1440,height:1000});
  const url=(process.env.WORKBENCH_PREVIEW_URL||'http://127.0.0.1:5187')+'/?fleet',waiting=page.getByTestId('matrix-hero').locator('canvas').first();
  // 第一次打开：还有设备没读完时，不能写成 0。
- await page.goto(url+'&boardDelay=1200');await expect(tab('指挥舱')).toHaveAttribute('aria-selected','true');
+ await page.goto(url+'&boardDelay=1200');await expect(b('指挥中心页面')).toHaveAttribute('aria-pressed','true');
  await expect(waiting).toHaveAttribute('aria-label','在等你 —');await expect(page.getByTestId('cockpit-projects')).toContainText('正在核对会话…');
  await expect(page.getByTestId('cockpit-project')).toHaveCount(1);await expect(page.getByText('正在核对会话…')).toHaveCount(0);await expect(waiting).toHaveAttribute('aria-label','在等你 —');
  await expect(waiting).toHaveAttribute('aria-label','在等你 0');checks.push('设备都读完之前指挥舱不写 0');
  await page.goto(url);
  await expect(page.getByText('多主机集成预览 · 三台模拟主机，复用正式 Screen 与 RemoteReader')).toBeVisible();
- await expect(tab('指挥舱')).toHaveAttribute('aria-selected','true');await expect(page.getByTestId('cockpit')).toBeVisible();checks.push('正式 Screen 打开即进入指挥舱');
- await tab('全部').click();await b('筛选').click();await expect(row('本机任务')).toBeVisible();
+ await expect(b('指挥中心页面')).toHaveAttribute('aria-pressed','true');await expect(page.getByTestId('cockpit')).toBeVisible();checks.push('正式 Screen 打开即进入指挥舱');
+ await b('工作收件箱页面').click();await tab('全部').click();await b('筛选').click();await expect(row('本机任务')).toBeVisible();
  await expect(b('开发服务器 · 读取中')).toBeVisible();checks.push('慢主机不阻塞本机');
  await expect(rows()).toHaveCount(3);checks.push('三个主机同 ID 任务完整聚合');
  await expect(row('开发机任务')).toContainText('repo · 开发服务器');await expect(row('本机任务')).not.toContainText('repo · 本机');checks.push('只有别的设备上的会话才写设备名');

@@ -8,7 +8,7 @@ import {Stack} from './ui';
 export type MatrixItem={key:string;updatedAt:string;color:string;title:string;note:string;live?:boolean};
 type Props={
  /** null 表示还没读到，画一横。 */
- value:number|null;items:MatrixItem[];p:Palette;now:number;label:string;onOpen:(key:string)=>void};
+ value:number|null;items:MatrixItem[];p:Palette;now:number;label:string;onNeeds:()=>void;onOpen:(key:string)=>void};
 
 /**
  * 点阵屏：左侧是在等你的会话数，右侧每个色块对应一个真实会话，越靠左越久没有更新。
@@ -33,7 +33,7 @@ const css=(id:string,w:number,band:number)=>`
 @media(prefers-reduced-motion:reduce){[data-matrix="${id}"] .live{animation:none}[data-matrix="${id}"] .scan{display:none}}
 `;
 
-function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
+function MatrixCanvas({value,items,p,now,label,onNeeds,onOpen}:Props){
  const box=useRef<HTMLDivElement>(null),grid=useRef<HTMLCanvasElement>(null),live=useRef<HTMLCanvasElement>(null),glow=useRef<HTMLCanvasElement>(null);
  const [width,setWidth]=useState(0),[hover,setHover]=useState<string|null>(null),motion=useMotionEnabled();
  useLayoutEffect(()=>{
@@ -44,10 +44,11 @@ function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
   const seen=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>entry.isIntersecting?node.removeAttribute('data-off'):node.setAttribute('data-off',''));seen?.observe(node);
   return()=>{size.disconnect();seen?.disconnect();};
  },[]);
- const id='wb-hero',pitch=width>=700?8:7,scale=width>=860?3:width>=460?2:1,unit=width>=460?2:1,step=unit>1?unit+1:1,margin=3,rows=GLYPH_HEIGHT*scale+margin*2;
+ const id='wb-hero',pitch=width>=700?8:7,scale=width>=860?3:width>=460?2:1,margin=3,rows=GLYPH_HEIGHT*scale+margin*2;
  const digits=useMemo(()=>digitCells(value,scale),[value,scale]);
  const columns=Math.floor(width/pitch),left=2,start=left+digits.width+3+scale*2,span=Math.max(0,columns-start-2);
  // 每个会话占 unit×unit 个灯珠，彼此隔开一格；最右一列是“现在”，最下一行贴底。
+ const unit=width>=460&&Math.floor((span+1)/3)*Math.floor((rows+1)/3)>=items.length?2:1,step=unit>1?3:1;
  const slots=Math.floor((span+step-unit)/step),levels=Math.floor((rows+step-unit)/step),slotX=(slot:number)=>start+span-unit-(slots-1-slot)*step;
  const dots=useMemo(()=>placeDots(items.map(i=>now-Date.parse(i.updatedAt)),slots,levels).map(d=>({...d,x:slotX(d.x),y:rows-unit-(levels-1-d.y)*step})),[items,now,slots,levels,rows,start,span]);
  const tickX=(age:number)=>slotX(slots-1-Math.round(waitPosition(age)*(slots-1))),center=(cell:number,size=unit)=>(cell+size/2)*pitch,height=rows*pitch;
@@ -80,8 +81,8 @@ function MatrixCanvas({value,items,p,now,label,onOpen}:Props){
  const labels=[...waitTicks].reverse().map(t=>({text:t.label,x:center(tickX(t.age))})).filter((t,i,all)=>{const end=i===all.length-1;if(edge-t.x<46||!end&&t.x-all.at(-1)!.x<46)return false;edge=t.x;return true;});
  const canvasStyle={position:'absolute',top:0,left:0,width,height,pointerEvents:'none'} as const;
  return <div ref={box} data-matrix={id} data-testid="matrix-hero" role="img" aria-label={label}
-  onPointerMove={e=>setHover(nearest(e))} onPointerLeave={()=>setHover(null)} onClick={e=>{const key=tip?hover:nearest(e);if(key)onOpen(key);}}
-  style={{position:'relative',width:'100%',height:height+20,cursor:tip?'pointer':'default',userSelect:'none'}}>
+  onPointerMove={e=>setHover(nearest(e))} onPointerLeave={()=>setHover(null)} onClick={e=>{const key=tip?hover:nearest(e);if(key)onOpen(key);else if(e.clientX-e.currentTarget.getBoundingClientRect().left<start*pitch)onNeeds();}}
+  style={{position:'relative',width:'100%',height:height+20,cursor:'pointer',userSelect:'none'}}>
   <style>{css(id,width,band)}</style>
   <canvas ref={grid} style={canvasStyle} aria-label={`在等你 ${value??'—'}`}/>
   <span aria-hidden="true" style={{position:'absolute',top:height+4,left:center(left,digits.width),transform:'translateX(-50%)',whiteSpace:'nowrap',fontSize:12,lineHeight:'16px',color:p.sub}}>在等你</span>

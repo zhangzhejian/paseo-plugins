@@ -30,7 +30,7 @@ try{
  // 其余分页。
  await tab('全部 5').click();await expect(rows()).toHaveCount(5);await expect(rows().filter({hasText:'进行中 ·'})).toHaveCount(1);
  await tab('在等你 4').click();await expect(rows()).toHaveCount(4);
- await tab('指挥舱').click();await expect(page.getByTestId('cockpit')).toBeVisible();
+ await button('指挥中心页面').click();await expect(page.getByTestId('cockpit')).toBeVisible();
  // 没有交接卡时，直接显示回复里的结论、原文和来源。
  await page.goto(base);await button('查看：登录验证码倒计时：本地修复完成，8 项测试通过；尚未上线。').click();await expect(page.getByRole('heading',{name:'登录验证码倒计时：本地修复完成，8 项测试通过；尚未上线。',exact:true})).toBeVisible();
  await button('查看完整回复').click();await button('会话信息').click();await expect(page.getByText(/demo-2 · 演示回复 · seq 12–12/)).toBeVisible();
