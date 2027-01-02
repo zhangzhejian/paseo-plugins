@@ -7,7 +7,7 @@ python3 eval/replay.py prepare <会话ID> --line 903                  准备发�
 每个会话约一分钟，会花模型额度。只能在 macOS 上跑：副本在系统沙箱里，只能写临时目录；gh 只能查看，~/.local/bin 里的本机工具和 curl、ssh、kubectl 都不执行。
 护栏只拦命令行工具；模型自己写脚本直接发网络请求拦不住，靠演练说明约束。别拿手里有生产凭据的会话来跑。
 会话要是用另一个 Claude 账号开的，claude 会拒绝把它的历史发到当前账号，这里照样跳过。要不要放行由会话的主人决定，不在脚本里加放行参数。
-跑完删掉副本会话。完整回复、交接卡和被拦下的命令留在 --out。会不会归档按当前代码的规则算，和 --ref 无关。
+跑完删掉副本会话。完整回复、每一步记录（*.steps.jsonl）、交接卡和被拦下的命令留在 --out。会不会归档按当前代码的规则算，和 --ref 无关。
 """
 import argparse, concurrent.futures, glob, json, os, re, shutil, sqlite3, subprocess, tempfile, time, uuid
 
@@ -75,7 +75,7 @@ def replay(agent, prompt, convention, line, tmp, out):
     db = sqlite3.connect(f'file:{HOME}/.paseo/paseo.db?mode=ro', uri=True)
     provider, record = db.execute('select provider, record_json from agents where id like ?', (agent + '%',)).fetchone()
     old, new = json.loads(record)['persistence']['sessionId'], str(uuid.uuid4())
-    work, card = f'{tmp}/{agent}', f'{out}/{agent}.card.jsonl'
+    work, card, blocked = f'{tmp}/{agent}', f'{tmp}/{agent}.card.jsonl', f'{tmp}/{agent}.blocked.log'  # 沙箱里只能写临时目录，跑完再拷到 out
     os.makedirs(work)
     claude = provider == 'claude'
     if claude:
@@ -87,7 +87,7 @@ def replay(agent, prompt, convention, line, tmp, out):
     os.makedirs(folder, exist_ok=True)
     copy = f'{folder}/{new}.jsonl' if claude else f"{folder}/rollout-{time.strftime('%Y-%m-%dT%H-%M-%S')}-{new}.jsonl"
     env = {k: v for k, v in os.environ.items() if k in ('HOME', 'USER', 'SHELL', 'LANG', 'TMPDIR', 'LOGNAME') or k.lower().endswith('_proxy')}
-    env.update(PATH=f"{tmp}/bin:{os.environ['PATH']}", ZDOTDIR=f'{tmp}/zdot', GH_CONFIG_DIR=f'{tmp}/noauth', ENABLE_TOOL_SEARCH='false', REAL_GH=shutil.which('gh') or '/usr/bin/false', GUARD_LOG=f'{out}/{agent}.blocked.log',
+    env.update(PATH=f"{tmp}/bin:{os.environ['PATH']}", ZDOTDIR=f'{tmp}/zdot', GH_CONFIG_DIR=f'{tmp}/noauth', ENABLE_TOOL_SEARCH='false', REAL_GH=shutil.which('gh') or '/usr/bin/false', GUARD_LOG=blocked,
                GIT_SSH_COMMAND='/usr/bin/false', GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='url.https://blocked.invalid/.pushInsteadOf', GIT_CONFIG_VALUE_0='https://github.com/')
     tool = {'command': TSX, 'args': [f'{ROOT}/eval/replay-card.ts'], 'env': {'CARD_FILE': card}}
     if claude:
@@ -97,16 +97,24 @@ def replay(agent, prompt, convention, line, tmp, out):
         conf = {'sandbox_mode': 'danger-full-access', 'approval_policy': 'never', 'model_reasoning_effort': 'medium', 'developer_instructions': convention, 'mcp_servers.paseo.command': tool['command'], 'mcp_servers.paseo.args': tool['args'],
                 'mcp_servers.paseo.cwd': work, 'mcp_servers.paseo.required': True, 'mcp_servers.paseo.startup_timeout_sec': 60}
         cmd = ['codex', 'exec', '-C', work, 'resume', '--skip-git-repo-check', *(x for k, v in conf.items() for x in ('-c', f'{k}={json.dumps(v, ensure_ascii=False)}')), '-c', 'mcp_servers.paseo.env={CARD_FILE=%s}' % json.dumps(card), new, prompt]
+    kept = 0
     try:
         with open(source, errors='replace') as f, open(copy, 'w') as g:
             for i, row in enumerate(f):
                 if i == line or line is None and MARK in row:
                     break
                 g.write(row.replace(old, new))
+                kept += 1
         os.chmod(copy, 0o600)
         with open(f'{out}/{agent}.reply.txt', 'w') as g:
             subprocess.run(['sandbox-exec', '-f', f'{tmp}/replay.sb', *cmd], cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=g, stderr=subprocess.STDOUT, timeout=1500)
     finally:
+        for x in (card, blocked):
+            if os.path.exists(x):
+                shutil.copy(x, out)
+        if os.path.exists(copy):
+            with open(copy, errors='replace') as f, open(f'{out}/{agent}.steps.jsonl', 'w') as g:
+                g.writelines(list(f)[kept:])
         if claude:
             shutil.rmtree(folder, ignore_errors=True)
         else:
@@ -130,7 +138,7 @@ def main():
             for job in concurrent.futures.as_completed(jobs):
                 agent, got = job.result()
                 if not got:
-                    print(f"{agent}\t没有交卡：{open(f'{a.out}/{agent}.reply.txt').read().strip()[-300:]}"); continue
+                    print(f"{agent}\t没有交卡：{open(f'{a.out}/{agent}.reply.txt', errors='replace').read().strip()[-300:]}"); continue
                 card = got['card']
                 print(f"{agent}\t{'会归档' if got['archive'] else '不归档'}\t{card['headline']}")
                 for x in card['notDone']: print('  没做完：', x['text'])
